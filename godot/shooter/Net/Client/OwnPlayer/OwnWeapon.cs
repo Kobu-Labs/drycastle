@@ -189,7 +189,7 @@ internal sealed class OwnWeapon
     public Vector3 MuzzleOf(ushort id, Vector3 fallback, Vector3 end)
     {
         if (id == _ctx.MyId) return _ctx.Me is { ZoomFov: > 0 } ? fallback + (end - fallback).Normalized() * 0.6f : _ctx.Viewmodel.MuzzlePosition ?? fallback;
-        if (!_ctx.Remotes.TryGetValue(id, out var r)) return fallback;
+        if (!_ctx.Remotes.TryGetValue(id, out var r) || !r.Node.IsInsideTree()) return fallback;
         var chest = r.Node.GlobalPosition + Vector3.Up * 1.3f;
         var dir = (end - fallback).Normalized();
         var fwd = new Vector3(dir.X, 0, dir.Z).Normalized();

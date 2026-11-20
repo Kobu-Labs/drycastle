@@ -20,7 +20,7 @@ public sealed class BlipsClient
 
     public void Add(ushort shooter, byte weapon, System.Numerics.Vector3 origin)
     {
-        if (_ctx.Hud is not { } hud || _config is not { } cfg || _ctx.Weapons is not { } weapons || _ctx.Me is not { } me) return;
+        if (_ctx.Hud is not { } hud || _config is not { } cfg || _ctx.Weapons is not { } weapons || _ctx.Me is not { } me || !me.IsInsideTree()) return; // a player node not in the scene (between lives) has no position
         if (_blips == null)
         {
             _blips = new GunfireBlips(cfg.GunfireBlipRadius, cfg.GunfireBlipSeconds, cfg.GunfireBlipInterval);
