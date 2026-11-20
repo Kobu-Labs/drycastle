@@ -25,12 +25,15 @@ public sealed partial class MapLoader
     {
         public required Node3D Scene;
         public required List<(Node3D Node, Vector3[] Faces)> Colliders;
+        /// <summary>The arrays of the visual nodes that may be merged (<see cref="MergeChunkMeshes"/>), read from the parsed glTF so the merge needs no GPU read-back; null when not merging.</summary>
+        public Dictionary<MeshInstance3D, Godot.Collections.Array>? MergeArrays;
     }
 
     sealed class MapPrefetch
     {
         public required string Dir;
         public required bool CollisionOnly;
+        public required bool Merge;
         /// <summary>By the chunk file's full path.</summary>
         public required Dictionary<string, TaskCompletionSource<PreparedChunk>> Chunks;
         /// <summary>The small files (<see cref="ReadMapFiles"/>), read into the loader's fields.</summary>
@@ -46,7 +49,7 @@ public sealed partial class MapLoader
     MapPrefetch? _prefetch;
 
     /// <summary>The prefetch of the folder being loaded, when it was made with the same settings; null otherwise.</summary>
-    MapPrefetch? Ahead => _prefetch is { } p && p.Dir == _mapDir && p.CollisionOnly == CollisionOnly ? p : null;
+    MapPrefetch? Ahead => _prefetch is { } p && p.Dir == _mapDir && p.CollisionOnly == CollisionOnly && p.Merge == MergeChunkMeshes ? p : null;
 
     /// <summary>True while LoadSteps waits for a worker (it repeats its last fraction): a caller that draws frames should let one pass.</summary>
     public bool Waiting { get; private set; }
@@ -56,7 +59,7 @@ public sealed partial class MapLoader
 
     /// <summary>
     /// Starts reading <paramref name="mapDir"/> on <paramref name="threads"/> worker threads, for the LoadSteps of the same folder that follows.
-    /// Set <see cref="CollisionOnly"/> first: the workers leave out what a collision-only load does not keep.
+    /// Set <see cref="CollisionOnly"/> and <see cref="MergeChunkMeshes"/> first: the workers leave out what a collision-only load does not keep and keep what a merge reads.
     /// </summary>
     public void Prefetch(string mapDir, int threads)
     {
@@ -67,7 +70,7 @@ public sealed partial class MapLoader
         var chunkFiles = manifest.RootElement.GetProperty("chunks").EnumerateArray().Select(c => Path.Combine(dir, c.GetProperty("file").GetString()!)).ToList();
         var p = new MapPrefetch
         {
-            Dir = dir, CollisionOnly = CollisionOnly,
+            Dir = dir, CollisionOnly = CollisionOnly, Merge = MergeChunkMeshes,
             Chunks = chunkFiles.Distinct().ToDictionary(f => f, _ => new TaskCompletionSource<PreparedChunk>(TaskCreationOptions.RunContinuationsAsynchronously)),
         };
         string? Listed(string key) => manifest.RootElement.TryGetProperty("files", out var fs) && fs.TryGetProperty(key, out var e) && e.ValueKind == JsonValueKind.String
@@ -88,6 +91,7 @@ public sealed partial class MapLoader
         if (Listed("crops") is { } crops) started.Add(p.Crops = Task.Run(() => { var t = LoadTimers.Start(); var d = CropDoc.Parse(File.ReadAllText(crops)); LoadTimers.Lap("worker.crops_parse", t); return d; }));
         if (!CollisionOnly && Listed("clutter") is { } clutter) started.Add(p.Clutter = Task.Run(() => { var t = LoadTimers.Start(); var d = ClutterDoc.Parse(File.ReadAllText(clutter)); LoadTimers.Lap("worker.clutter_parse", t); return d; }));
         var collisionOnly = CollisionOnly;
+        var merge = MergeChunkMeshes;
         var next = -1;
         for (var w = 0; w < Math.Max(1, threads); w++)
             started.Add(Task.Factory.StartNew(() =>
@@ -97,7 +101,7 @@ public sealed partial class MapLoader
                     var tcs = p.Chunks[chunkFiles[i]];
                     if (tcs.Task.IsCompleted) continue;
                     if (_stopPrefetch) { tcs.TrySetCanceled(); continue; } // the game is closing: leave the rest unread
-                    try { tcs.SetResult(PrepareChunk(chunkFiles[i], collisionOnly)); }
+                    try { tcs.SetResult(PrepareChunk(chunkFiles[i], collisionOnly, merge)); }
                     catch (Exception e) { tcs.TrySetException(e); }
                 }
             }, TaskCreationOptions.LongRunning));
@@ -150,9 +154,9 @@ public sealed partial class MapLoader
     /// <summary>
     /// Reads one chunk file into a node tree outside the scene tree; safe on a worker thread. The collision nodes keep no mesh (their
     /// triangles come from the parsed arrays); on a collision-only load the visual nodes keep none either, and those without a collision
-    /// node under them are freed.
+    /// node under them are freed. With <paramref name="merge"/> (and not collision-only) the arrays of the visual nodes that may be merged are kept.
     /// </summary>
-    static PreparedChunk PrepareChunk(string glbPath, bool collisionOnly)
+    static PreparedChunk PrepareChunk(string glbPath, bool collisionOnly, bool merge)
     {
         var t = LoadTimers.Start();
         var doc = new GltfDocument();
@@ -186,8 +190,20 @@ public sealed partial class MapLoader
         foreach (var index in stripped)
             // a node freed with an earlier, freed ancestor is not valid any more; one with a collision node under it is kept with the collider
             if (state.GetSceneNode(index) is { } node && GodotObject.IsInstanceValid(node) && node != scene && !HasCollisionDescendant(node)) node.Free();
+        Dictionary<MeshInstance3D, Godot.Collections.Array>? mergeArrays = null;
+        if (merge && !collisionOnly)
+        {
+            mergeArrays = new();
+            for (var i = 0; i < nodes.Count; i++)
+            {
+                if (nodes[i].Mesh < 0 || state.GetSceneNode(i) is not MeshInstance3D mi || !MergeCandidate(mi.Name.ToString())) continue;
+                var mesh = meshes[nodes[i].Mesh].Mesh;
+                if (mesh.GetSurfaceCount() != 1 || mesh.GetSurfacePrimitiveType(0) != Mesh.PrimitiveType.Triangles) continue;
+                mergeArrays[mi] = mesh.GetSurfaceArrays(0);
+            }
+        }
         LoadTimers.Lap("worker.chunk_scene", t);
-        return new PreparedChunk { Scene = scene, Colliders = colliders };
+        return new PreparedChunk { Scene = scene, Colliders = colliders, MergeArrays = mergeArrays };
     }
 
     /// <summary>The triangles of a parsed glTF mesh, three corners each, in the mesh's own frame (a chunk's nodes have identity transforms).</summary>
