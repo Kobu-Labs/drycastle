@@ -25,6 +25,7 @@ using Drycastle.ShooterCore.Progression;
 using Drycastle.ShooterCore.Scenery;
 using Drycastle.ShooterCore.Vehicles;
 using Drycastle.ShooterCore.Wildlife;
+using Drycastle.Shooter.Effects;
 using WaterSurfaces = Drycastle.MapLoader.Waters.WaterSurfaces;
 
 namespace Drycastle.Shooter;
@@ -429,6 +430,10 @@ public partial class Shooter : Node3D
             global::Drycastle.MapLoader.Core.LoadTimers.Lap("frames.warm", tw);
             slice = Time.GetTicksMsec();
         }
+        // the pooled effects drawn once in a hidden viewport, so their pipelines compile now and not on the first shot and blast (#457)
+        var fx = EffectWarm.Begin(this);
+        for (var i = 0; fx != null && i < EffectWarm.Frames; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        EffectWarm.Finish(fx);
     }
 
     async Task BeginGame(string host, int port, string name)
