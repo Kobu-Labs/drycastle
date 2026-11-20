@@ -61,16 +61,15 @@ public sealed class CitizensClient
         var rt = _ctx.RenderTick;
         var hideIn = ChurchInterior.Visible ? null : ChurchDoorNode.Current?.Shell; // doors shut, camera outside: whoever is in the church is not drawn
         var mass = _mass.State;
-        var cam = _ctx.Root.GetViewport().GetCamera3D();
+        CreatureLod.BeginFrame(_ctx.Root.GetViewport().GetCamera3D());
         var dt = _ctx.Root.GetProcessDeltaTime();
         foreach (var (id, view) in _views)
         {
             if (!_ctx.WorldEntities.Entities.TryGetValue(id, out var e)) continue;
-            var stride = view.Seen ? CreatureLod.Stride(cam, view.GlobalPosition) : 1; // the first frame is drawn whole
-            var due = CreatureLod.Due(id, stride);
-            view.Pace(dt, stride > 1, due);
+            if (CreatureLod.Stale(view.Stride, id)) view.Stride = CreatureLod.Of(new Vector3(e.State.Position.X, e.State.Position.Y, e.State.Position.Z));
+            var due = CreatureLod.Due(id, view.Stride);
+            view.Pace(dt, view.Stride > 1, due);
             if (!due) continue; // far or out of view: it keeps its place and pose until its turn
-            view.Seen = true;
             if (e.Buf.At(rt) is { } s)
             {
                 view.GlobalPosition = new Vector3(s.Pos.X, s.Pos.Y, s.Pos.Z);

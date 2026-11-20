@@ -134,12 +134,13 @@ public sealed partial class CitizenView : Node3D
 
     /// <summary>Shows what the citizen is doing. A body that is already seated, kneeling or dead when first seen takes its final pose at once.</summary>
     double _owed;
+    bool _manual;
 
     /// <summary>Plays the clips at the creature's update rate (<see cref="CreatureLod"/>); returns the time this frame's update covers.</summary>
-    public double Pace(double dt, bool slow, bool due) => CreatureLod.Pace(_anim, ref _owed, dt, slow, due);
+    public double Pace(double dt, bool slow, bool due) => CreatureLod.Pace(_anim, ref _manual, ref _owed, dt, slow, due);
 
-    /// <summary>Drawn once at the full rate: from then on it may be updated at a lower rate (<see cref="CreatureLod"/>).</summary>
-    public bool Seen;
+    /// <summary>Frames between its updates (<see cref="CreatureLod"/>); 0 until worked out.</summary>
+    public byte Stride;
 
     public void Show(CitizenState state)
     {
