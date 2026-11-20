@@ -80,6 +80,8 @@ internal sealed class AnimalsClient : IStandingBodies
         /// <summary>The loose limbs of the thrown body, one per skeleton of the model; empty for a rig with none (it is thrown as a rigid body).</summary>
         public List<AnimalFlail> Flail = new();
         public Vector3 LastFeet;
+        /// <summary>Time since its last update while it is updated at a lower rate (<see cref="CreatureLod"/>).</summary>
+        public double Owed;
         public bool SeenFeet;
         /// <summary>The driver's own picture of a throw by the vehicle it drives, shown before the server's arrives (<see cref="ThrowGuess"/>).</summary>
         public readonly ThrowGuess Guess = new();
@@ -269,11 +271,18 @@ internal sealed class AnimalsClient : IStandingBodies
         TickMarks();
         var rt = _ctx.RenderTick;
         var now = Time.GetTicksMsec() / 1000.0;
-        var dt = (float)_ctx.Root.GetProcessDeltaTime();
+        var frameDt = _ctx.Root.GetProcessDeltaTime();
+        var cam = _ctx.Root.GetViewport().GetCamera3D();
         var car = GuessCar();
         foreach (var (id, v) in _animals)
         {
             if (!_ctx.WorldEntities.Entities.TryGetValue(id, out var e) || e.Dormant) continue;
+            // far or out of view it is updated every few frames, with the time it missed; a body that is thrown, guessed or tumbling keeps the full rate
+            var stride = v.SeenFeet && !v.Tumbling && !v.Guess.Active ? CreatureLod.Stride(cam, v.Node.GlobalPosition) : 1;
+            var slow = stride > 1;
+            var due = CreatureLod.Due(id, stride);
+            var dt = (float)CreatureLod.Pace(v.Anim, ref v.Owed, frameDt, slow, due);
+            if (!due) continue;
             var raw = e.State.State;
             var state = AnimalRules.StateOf(raw);
             if (e.Buf.At(rt) is { } s)
