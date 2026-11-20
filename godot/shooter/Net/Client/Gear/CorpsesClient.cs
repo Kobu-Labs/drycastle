@@ -204,6 +204,7 @@ internal sealed class CorpsesClient
                 view.SetRagdoll(true, t.Amount, t.AtRest);
             }
             else if (weapon != v.Weapon) { v.Weapon = weapon; view.ShowCorpse(weapon); }
+            if (!t.Thrown || t.AtRest) view.Freeze(); // the body lies still: no more skeleton or clip updates (#450)
             v.Feet = at;
             v.Node.Visible = !(_ctx.Remotes.TryGetValue(s.Owner, out var owner) && owner.Guess.Active); // the driver's guessed throw of this body is what is drawn until it has landed (#411)
             v.Node.GlobalPosition = at + FloatOffset(id, at, t.Thrown) + Vector3.Up * t.PivotHeight;

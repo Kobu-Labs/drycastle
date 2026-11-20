@@ -75,6 +75,7 @@ public sealed class RemotePlayers : IEnumerable<KeyValuePair<ushort, RemotePlaye
     {
         var node = new Node3D { Name = $"Remote{id}" };
         var view = CharacterView.Make();
+        view.ThrottleFar = true; // far and off-screen players animate at a lower rate (#449)
         Dressing?.Invoke(view, id);
         node.AddChild(view);
         node.AddChild(new Label3D
