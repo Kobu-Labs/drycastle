@@ -172,11 +172,13 @@ internal sealed class VehicleGunsClient
         _ctx.Logs?.Shots.Add((_ctx.Now, sh));
         _ctx.Sound.Shot(sh, false);
         var origin = (sh.Origin).ToGodot(); var end = (sh.End).ToGodot();
-        ShotFx.Spawn(_ctx.Owned, nodes.Muzzle?.GlobalPosition ?? origin, end, false);
-        _hulls.ShotHole(origin, end);
-        _water.BulletSurfaceHit(origin, end);
         nodes.Kick();
-        CasingFx.Eject(_ctx.Owned, nodes.Muzzle?.GlobalPosition ?? origin, end - origin, CasingKind.Heavy, CarVelocity(car));
+        if (!ShotFx.InRange(_ctx.Owned, origin, end)) return true; // out of the effect range of the camera: nothing to draw
+        var muzzle = nodes.Muzzle is { } m && m.IsInsideTree() ? m.GlobalPosition : origin; // a muzzle not in the tree (its car hidden) has no global position
+        ShotFx.Spawn(_ctx.Owned, muzzle, end, false);
+        if (_hulls.HoleVisible(end)) _hulls.ShotHole(origin, end);
+        _water.BulletSurfaceHit(origin, end);
+        CasingFx.Eject(_ctx.Owned, muzzle, end - origin, CasingKind.Heavy, CarVelocity(car));
         return true;
     }
 

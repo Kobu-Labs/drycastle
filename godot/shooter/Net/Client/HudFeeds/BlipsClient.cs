@@ -26,11 +26,14 @@ public sealed class BlipsClient
             _blips = new GunfireBlips(cfg.GunfireBlipRadius, cfg.GunfireBlipSeconds, cfg.GunfireBlipInterval);
             hud.Minimap.SetBlips(_blips);
         }
+        if (shooter == _ctx.MyId) return;
+        var g = me.GlobalPosition;
+        var dx = origin.X - g.X; var dz = origin.Z - g.Z;
+        if (dx * dx + dz * dz > cfg.GunfireBlipRadius * cfg.GunfireBlipRadius) return; // outside the blip radius: nothing to add, whoever it is
         var match = _ctx.Match;
         var kind = weapon < weapons.Weapons.Count ? weapons.Weapons[weapon].Kind : WeaponKind.Melee;
-        var known = match.Rows.Any(r => r.Id == shooter);
+        var known = match.Knows(shooter);
         if (!GunfireBlipRules.Qualifies(shooter, _ctx.MyId, known, match.AreFriends(_ctx.MyId, shooter), weapon, weapons.Weapons.Count, kind)) return;
-        var g = me.GlobalPosition;
         _blips.Add(shooter, new Vector2(origin.X, origin.Z), new Vector2(g.X, g.Z), _ctx.Now);
     }
 }
