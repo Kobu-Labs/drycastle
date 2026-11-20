@@ -110,22 +110,58 @@ internal sealed class CorpsesClient
         if (e.Type != CorpseRules.TypeId) return;
         if (e.State.Owner == BigfootRules.TargetId) { _corpses[e.Id] = MakeGiantCorpse(e); return; }
         if (HarvesterRules.IsBale(e.State.Owner)) { _corpses[e.Id] = _bales.MakeCorpse(e); return; }
-        var node = new Node3D { Name = $"Corpse{e.Id}" };
-        var view = CharacterView.Make();
-        _camo.Dress(view, e.State.Owner); // the dead player's look (#203)
-        view.Position = new Vector3(0, -RagdollTumble.Half, 0); // the node sits at the body's middle, so a thrown body spins about its centre
-        node.AddChild(view);
-        _ctx.Owned.AddChild(node);
+        var look = _camo.LookOf(e.State.Owner);
+        var (node, view) = TakeView(CharacterView.ModelFor(look, _camo.Data));
+        node.Name = $"Corpse{e.Id}";
+        if (look != null) view.SetCamo(look, _camo.Data); // the dead player's look (#203)
         node.Visible = false; // until Render knows whether this body collapses (DecideCollapse)
         _corpses[e.Id] = new CorpseView { Node = node, View = view, Born = _ctx.Now };
         Dress(e.Id); // the item the corpse carries, when its event came first (#266)
+    }
+
+    /// <summary>
+    /// The views of corpses that are gone, by body model, kept hidden for the next death (building a skinned body costs several ms, and the cap sends one
+    /// corpse out for each one in): at most <see cref="CorpseRules.MaxCorpses"/> of them. Reset by <see cref="CharacterView.ResetForReuse"/> when taken.
+    /// </summary>
+    readonly Dictionary<string, Stack<(Node3D Node, CharacterView View)>> _pool = new();
+    int _pooled;
+
+    /// <summary>A node and view for a new corpse on <paramref name="model"/>: a reset pooled one, or a new one.</summary>
+    (Node3D Node, CharacterView View) TakeView(string model)
+    {
+        while (_pool.TryGetValue(model, out var stack) && stack.Count > 0)
+        {
+            var (node, pooled) = stack.Pop();
+            _pooled--;
+            if (!GodotObject.IsInstanceValid(node) || !GodotObject.IsInstanceValid(pooled)) continue;
+            pooled.ResetForReuse();
+            return (node, pooled);
+        }
+        var view = CharacterView.Make(model);
+        view.Position = new Vector3(0, -RagdollTumble.Half, 0); // the node sits at the body's middle, so a thrown body spins about its centre
+        var fresh = new Node3D();
+        fresh.AddChild(view);
+        _ctx.Owned.AddChild(fresh);
+        return (fresh, view);
+    }
+
+    /// <summary>Keeps a gone corpse's view for the next one (hidden, posed once and stopped). False when it is not a body's view or the pool is full: the caller frees it.</summary>
+    bool PoolView(CorpseView v)
+    {
+        if (v.Giant || v.Bale || v.View is not { HasModel: true } view || _pooled >= CorpseRules.MaxCorpses || !GodotObject.IsInstanceValid(v.Node)) return false;
+        v.Node.Visible = false;
+        view.Freeze();
+        if (!_pool.TryGetValue(view.ModelPath, out var stack)) _pool[view.ModelPath] = stack = new();
+        stack.Push((v.Node, view));
+        _pooled++;
+        return true;
     }
 
     void OnDespawned(ushort id)
     {
         _items.ForgetCorpse(id);
         Despawned?.Invoke(id);
-        if (_corpses.Remove(id, out var v)) v.Node.QueueFree();
+        if (_corpses.Remove(id, out var v) && !PoolView(v)) v.Node.QueueFree();
     }
 
     /// <summary>Builds the corpse view of the giant: the model at its feet, the Death clip held at its last frame.</summary>
