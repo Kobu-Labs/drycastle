@@ -80,15 +80,16 @@ public sealed class RemotePlayers : IEnumerable<KeyValuePair<ushort, RemotePlaye
         view.ThrottleFar = true; // far and off-screen players animate at a lower rate (#449)
         Dressing?.Invoke(view, id);
         node.AddChild(view);
-        node.AddChild(new Label3D
+        var tag = new Label3D
         {
             Text = _ctx.Names.TryGetValue(id, out var n) ? NameTag(id, n) : $"#{id}", // [SANDBOX] tag for sandbox players (#156)
             Modulate = target ? TargetsClient.DummyTint : Colors.White, // orange name tag for target dummies (#148)
             Position = new Vector3(0, MoveConsts.CapsuleHeight + 0.3f, 0),
             Billboard = BaseMaterial3D.BillboardModeEnum.Enabled,
             PixelSize = 0.005f, NoDepthTest = true,
-        });
+        };
+        node.AddChild(tag);
         _ctx.World.AddChild(node);
-        return new RemotePlayer { Node = node, View = view };
+        return new RemotePlayer { Node = node, View = view, Tag = tag };
     }
 }

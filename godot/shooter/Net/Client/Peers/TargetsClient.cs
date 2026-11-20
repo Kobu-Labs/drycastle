@@ -33,13 +33,11 @@ internal sealed class TargetsClient
         var squad = !dummy && match.AreSquadMates(_ctx.MyId, id) ? match.SquadOf(id) : (byte)0;
         var retag = !dummy && r.TagSquad != squad && _ctx.Names.ContainsKey(id); // only a change rebuilds the text
         if (retag) r.TagSquad = squad;
-        foreach (var label in r.Node.GetChildren().OfType<Label3D>())
-        {
-            label.Visible = show;
-            if (dummy) continue;
-            label.Modulate = FriendTagTint;
-            if (retag) label.Text = squad == 0 ? _sandbox.NameTag(id, _ctx.Names[id]) : Strings.F("squad.tag", _sandbox.NameTag(id, _ctx.Names[id]), match.SquadNameOf(squad));
-        }
+        if (r.Tag is not { } label || !GodotObject.IsInstanceValid(label)) return;
+        label.Visible = show;
+        if (dummy) return;
+        label.Modulate = FriendTagTint;
+        if (retag) label.Text = squad == 0 ? _sandbox.NameTag(id, _ctx.Names[id]) : Strings.F("squad.tag", _sandbox.NameTag(id, _ctx.Names[id]), match.SquadNameOf(squad));
     }
 
     /// <summary>The names of the target dummies (the server sends them once, after the join).</summary>

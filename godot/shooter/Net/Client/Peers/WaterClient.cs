@@ -87,7 +87,12 @@ internal sealed class WaterClient
                 SplashAt(at, 0.4f);
             _rocketInWater[id] = inWater;
         }
-        foreach (var id in _rocketInWater.Keys.Where(k => !_ctx.Rockets.ContainsKey(k)).ToList()) _rocketInWater.Remove(id);
+        if (_rocketInWater.Count > 0)
+        {
+            _staleWater.Clear();
+            foreach (var k in _rocketInWater.Keys) if (!_ctx.Rockets.ContainsKey(k)) _staleWater.Add(k);
+            foreach (var k in _staleWater) _rocketInWater.Remove(k);
+        }
     }
 
     /// <summary>

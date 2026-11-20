@@ -28,6 +28,8 @@ public sealed class RemotePlayer
     public Vector3 TumbleLast;
     /// <summary>The span the server's positions covered (the net smoke's "remote moved" check).</summary>
     public NVec3 Min = new(float.MaxValue), Max = new(float.MinValue);
+    /// <summary>The name tag node, kept so a frame does not list the children.</summary>
+    public Label3D? Tag;
 
     /// <summary>The driver's own picture of this body thrown by the vehicle they drive, shown before the server's kill arrives (#411).</summary>
     public readonly ThrowGuess Guess = new();

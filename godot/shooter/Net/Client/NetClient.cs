@@ -729,7 +729,7 @@ public partial class NetClient : Node
     {
         switch (kind)
         {
-            case EventKind.Shot or EventKind.PelletFan: _effects.OnEvent(kind, payload); break;
+            case EventKind.Shot or EventKind.PelletFan or EventKind.Launch or EventKind.Explosion: _effects.OnEvent(kind, payload); break;
             case EventKind.WorldSpawn or EventKind.WorldDespawn: WorldEntities.OnEvent(kind, payload); break;
             default: DispatchToFeatures(kind, payload); break;
         }
