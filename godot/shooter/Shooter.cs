@@ -1,6 +1,31 @@
 using Godot;
-using Drycastle.ShooterCore;
-using WaterSurfaces = Drycastle.MapLoader.WaterSurfaces;
+using Drycastle.Shooter.Assets;
+using Drycastle.Shooter.Audio;
+using Drycastle.Shooter.Buildings;
+using Drycastle.Shooter.Bunkers;
+using Drycastle.Shooter.Characters;
+using Drycastle.Shooter.Churches;
+using Drycastle.Shooter.Dev;
+using Drycastle.Shooter.Glass;
+using Drycastle.Shooter.HeadsUp.Streaks;
+using Drycastle.Shooter.Intel;
+using Drycastle.Shooter.Loudspeaker;
+using Drycastle.Shooter.Menu;
+using Drycastle.Shooter.Net;
+using Drycastle.Shooter.Net.Client;
+using Drycastle.Shooter.Net.Server;
+using Drycastle.Shooter.Scenery;
+using Drycastle.Shooter.Vehicles;
+using Drycastle.Shooter.Weapons;
+using Drycastle.ShooterCore.Buildings;
+using Drycastle.ShooterCore.Data;
+using Drycastle.ShooterCore.Fsm;
+using Drycastle.ShooterCore.Menu;
+using Drycastle.ShooterCore.Progression;
+using Drycastle.ShooterCore.Scenery;
+using Drycastle.ShooterCore.Vehicles;
+using Drycastle.ShooterCore.Wildlife;
+using WaterSurfaces = Drycastle.MapLoader.Waters.WaterSurfaces;
 
 namespace Drycastle.Shooter;
 
@@ -60,7 +85,7 @@ public partial class Shooter : Node3D
     /// <summary>Vehicle models of the paid packs (the harvester, #331) come from the map's asset library.</summary>
     void HookPackModels() => CarFx.PackLoader = id => _map.InstantiateAsset(id);
     /// <summary>The map's water (water.json), parsed when the map loads; Water.Empty on a dry map.</summary>
-    Drycastle.ShooterCore.Water _water = Drycastle.ShooterCore.Water.Empty;
+    Drycastle.ShooterCore.Waters.Water _water = Drycastle.ShooterCore.Waters.Water.Empty;
     Drycastle.ShooterServer.Persistence.IProgressionStore? _progression;
     bool _smoke;
     bool _smokeMove;
@@ -86,6 +111,8 @@ public partial class Shooter : Node3D
 
     public override void _Notification(int what)
     {
+        if (what == NotificationApplicationFocusOut) _focused = false;
+        else if (what == NotificationApplicationFocusIn) _focused = true;
         if (!_capFps) return;
         if (what == NotificationApplicationFocusOut) Engine.MaxFps = UnfocusedFps;
         else if (what == NotificationApplicationFocusIn) Engine.MaxFps = FocusedFps;
@@ -155,6 +182,7 @@ public partial class Shooter : Node3D
     /// <summary>Server shutdown: closes the progression store, which writes out the queued saves before it returns.</summary>
     public override void _ExitTree()
     {
+        _map.StopPrefetch(3000); // quitting from the menu while the map still loads: the map's worker threads end before the engine shuts down
         _progression?.Dispose();
         _progression = null;
     }
@@ -194,14 +222,22 @@ public partial class Shooter : Node3D
     {
         _shell = new UiShell
         {
-            PauseFactory = () => new PauseScreen(() => { }, () => LeaveMatch(null), () => _shell.Push(NewLoadouts()), () => _client?.Profile is { } p && DevUnlocks.IsMarked(p.Unlocks),
-                _client is { CanManageTeams: true } tc ? () => _shell.Push(new TeamsScreen(tc)) : null, () => _client?.Redeploy(null), () => _client is { Dead: false }, () => _client?.OpenHuntersLog(),
-                _client is { CanUseSquads: true } sc ? () => _shell.Push(new SquadsScreen(sc)) : null, () => _client?.OpenMineralLog()),
-            WantsFreeMouse = () => _client is { WantsFreeMouse: true }, // MouseOwners: the respawn screen, the chat box, the Equipment screen, the tactical map (click to set the waypoint) and the corpse chooser's item list release the mouse (buttons to click, keys to type, cells to drag or click)
-            BackHandler = () => (_client?.CloseChat() ?? false) || (_client?.CloseEquipment() ?? false) || (_client?.CloseHuntersLog() ?? false) || (_client?.CloseMineralLog() ?? false) || (_client?.CloseTacticalMap() ?? false), // Esc closes the chat box, then the Equipment screen, the Hunter's Log (another player's log first goes up to My Log), then the tactical map, before it opens Pause
+            PauseFactory = () => new PauseScreen(() => { }, () => LeaveMatch(null), () => _shell.Push(NewLoadouts()), () => _client?.Loadouts.Profile is { } p && DevUnlocks.IsMarked(p.Unlocks),
+                _client is { TeamAdmin.CanManage: true } tc ? () => _shell.Push(new TeamsScreen(tc)) : null, () => _client?.Redeploy(null), () => _client is { Dead: false }, () => _client?.Screens.OpenHuntersLog(),
+                _client is { Squads.CanUse: true } sc ? () => _shell.Push(new SquadsScreen(sc)) : null, () => _client?.Screens.OpenMineralLog()),
+            WantsFreeMouse = () => _client is { Screens.WantsFreeMouse: true }, // MouseOwners: the respawn screen, the chat box, the Equipment screen, the tactical map (click to set the waypoint) and the corpse chooser's item list release the mouse (buttons to click, keys to type, cells to drag or click)
+            BackHandler = () => (_client?.Chat.Close() ?? false) || (_client?.Screens.CloseEquipment() ?? false) || (_client?.Screens.CloseHuntersLog() ?? false) || (_client?.Screens.CloseMineralLog() ?? false) || (_client?.Screens.CloseTacticalMap() ?? false), // Esc closes the chat box, then the Equipment screen, the Hunter's Log (another player's log first goes up to My Log), then the tactical map, before it opens Pause
         };
         AddChild(_shell);
         GD.Print("SHOOTER_MENU role=client");
+        if (global::Drycastle.MapLoader.Core.LoadTimers.Enabled) AddChild(new LoadFrameProbe()); // the join-time frame log
+        _ = MapLoad(); // the map loads behind the menu
+        if (global::Drycastle.MapLoader.Core.LoadTimers.Enabled) // the join-time report: what the frames of the load cost the renderer
+        {
+            long drawStart = 0;
+            RenderingServer.FramePreDraw += () => drawStart = global::Drycastle.MapLoader.Core.LoadTimers.Start();
+            RenderingServer.FramePostDraw += () => { if (drawStart != 0 && (_phase.Is(AppPhase.Loading) || !_mapLoaded)) global::Drycastle.MapLoader.Core.LoadTimers.Lap("frames.draw", drawStart); };
+        }
         var target = cfg.Str("connect");
         if (target == "") { ShowMain(); return; }
         var (host, p) = ConnectForm.Split(target);
@@ -224,51 +260,172 @@ public partial class Shooter : Node3D
     ulong _lastStepFrameMs;
 
     /// <summary>
-    /// Sets the bar, and lets two frames draw only when the work since the last drawn frame has used up a frame's budget.
-    /// Waiting two frames after every step made the load frame-bound (718 steps x 2 frames x 16.7 ms = 24 s of a 26 s join at 60 Hz)
-    /// while the work itself is about 5 s.
+    /// Sets the bar, and lets one frame draw when the work since the last drawn frame has used up the slice (<see cref="SliceMs"/>).
+    /// Two frames after every 12 ms of work made the frames half of a join (614 waits, 67 s of 131 s on a loaded machine).
     /// </summary>
     async Task Step(LoadingScreen ld, string key, float f)
     {
         ld.Set(key, f);
-        if (Time.GetTicksMsec() - _lastStepFrameMs < StepBudgetMs) return;
-        for (var i = 0; i < 2; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        if (Time.GetTicksMsec() - _lastStepFrameMs < SliceMs) return;
+        var tw = global::Drycastle.MapLoader.Core.LoadTimers.Start();
+        await NextFrame();
+        global::Drycastle.MapLoader.Core.LoadTimers.Lap($"frames.wait {key}", tw);
         _lastStepFrameMs = Time.GetTicksMsec();
     }
 
-    const ulong StepBudgetMs = 12;
+    async Task NextFrame() => await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
+    /// <summary>
+    /// The map load, started when the menu opens: the map is the same whichever server the player picks (the hello carries its build hash),
+    /// so most of it is in before they join. The chunk files and the large JSON files are read on worker threads (MapLoader.Prefetch); this
+    /// puts the results together on the main thread in slices, a frame drawn between them, so the menu keeps its frame rate. BeginGame waits for it.
+    /// </summary>
+    Task? _mapLoad;
+    float _mapFraction;
+    /// <summary>The loading screen that shows the map load's progress while a join waits for it; null in the menu.</summary>
+    LoadingScreen? _mapScreen;
+    bool _focused = true;
+    ulong _maxStepMs;
+    float _maxStepAt;
+
+    /// <summary>Main-thread time the map load takes per frame: little under the menu (it must stay smooth), more under the loading screen, much more when the window is in the background.</summary>
+    ulong SliceMs => !_focused ? UnfocusedSliceMs : _mapScreen != null || _phase.Is(AppPhase.Loading) ? LoadingSliceMs : MenuSliceMs;
+    const ulong MenuSliceMs = 10, LoadingSliceMs = 50, UnfocusedSliceMs = 100;
+
+    Task MapLoad() => _mapLoad ??= LoadMapInSlices();
+
+    /// <summary>The join-time report (DRYCASTLE_LOAD_TIMES=1): every load timer, the longest main-thread step of the map load, the garbage collector's share.</summary>
+    void PrintLoadTimes()
+    {
+        var proc = System.Diagnostics.Process.GetCurrentProcess();
+        GD.Print(global::Drycastle.MapLoader.Core.LoadTimers.Report());
+        GD.Print($"loadtime max_step_ms={_maxStepMs} at={_maxStepAt:F3}");
+        GD.Print($"loadtime gc gen0={GC.CollectionCount(0)} gen1={GC.CollectionCount(1)} gen2={GC.CollectionCount(2)} pause_ms={GC.GetTotalPauseDuration().TotalMilliseconds:F0} heap_mb={GC.GetTotalMemory(false) / 1e6:F0} cpu_s={proc.TotalProcessorTime.TotalSeconds:F1} wall_s={(DateTime.Now - proc.StartTime).TotalSeconds:F1}");
+    }
+
+
+    /// <summary>The data files being parsed on a worker for the map load (null on the direct path, which loads them first).</summary>
+    Task<GameData>? _dataAhead;
+    bool _waitingForData;
+
+    /// <summary>Starts parsing the models <see cref="WarmSteps"/> wants on a worker thread, so they are parsed by the time it runs.</summary>
+    void PrefetchWarmModels()
+    {
+        var files = new List<string>();
+        foreach (var f in WeaponFx.ModelFiles) if (ModelLib.Find(f) is { } p) files.Add(p);
+        if (ModelLib.Find(CharacterView.DefaultModel) is { } body) files.Add(body);
+        foreach (var item in _data!.Items.Items) if (item.Model != "" && ModelLib.Find(item.Model) is { } p) files.Add(p);
+        var packs = new List<string>();
+        foreach (var v in _data.Vehicles.Vehicles)
+            foreach (var m in v.Skins.Prepend(v.Model))
+            {
+                if (m == "") continue;
+                if (m.StartsWith("pack:", StringComparison.Ordinal)) packs.Add(m);
+                else files.Add(Path.GetFullPath(Path.Combine(GamePaths.Assets(), m)));
+            }
+        if (ShotFx.Enabled)
+        {
+            // the wild animals' looks: a joiner gets a WorldSpawn per animal, and each look's model first parsed there took the main thread 20 ms (about 60 files)
+            var wild = _data.Wildlife.Species.Select(s => s.Id).Concat(_data.Wildlife.Herds.SelectMany(h => h.Members.Select(m => m.Id))).Concat(_data.Wildlife.Rare.Select(r => r.Id)).ToHashSet();
+            foreach (var a in _data.Animals.Animals)
+                if (wild.Contains(a.Id))
+                    foreach (var m in a.Variants.Select(v => v.Model).Prepend(a.Model))
+                        if (ModelLib.Find(m) is { } p) files.Add(p);
+        }
+        Drycastle.MapLoader.MapLoader.PrefetchGltf(files);
+        _map.PrefetchAssetModels(packs); // the vehicles of the private packs, through the map's asset manifest
+    }
+
+    async Task LoadMapInSlices()
+    {
+        try
+        {
+            var t0 = global::Drycastle.MapLoader.Core.LoadTimers.Start();
+            _dataAhead ??= Task.Run(LoadData); // the data files are parsed on a worker while the map loads; the map's last part waits for them
+            _map.YieldWhileWaiting = true;
+            var slice = Time.GetTicksMsec();
+            var stepStart = slice;
+            var stepT = System.Diagnostics.Stopwatch.GetTimestamp();
+            foreach (var f in LoadMapSteps(_cfg))
+            {
+                LoadFrameProbe.Step(stepT, "map", f);
+                if (_data == null && _dataAhead.IsCompletedSuccessfully) { _data = _dataAhead.Result; PrefetchWarmModels(); }
+                var now = Time.GetTicksMsec();
+                if (now - stepStart > _maxStepMs) { _maxStepMs = now - stepStart; _maxStepAt = f; }
+                _mapFraction = f;
+                var waiting = _map.Waiting || _waitingForData;
+                if (waiting || now - slice >= SliceMs)
+                {
+                    _mapScreen?.Set("loading.map", 0.15f + 0.60f * f); // only for a frame that is drawn: setting the label costs more than a small step
+                    var tw = global::Drycastle.MapLoader.Core.LoadTimers.Start();
+                    await NextFrame();
+                    global::Drycastle.MapLoader.Core.LoadTimers.Lap(waiting ? "frames.map_waiting" : "frames.map_slice", tw);
+                    slice = Time.GetTicksMsec();
+                }
+                stepStart = Time.GetTicksMsec();
+                stepT = System.Diagnostics.Stopwatch.GetTimestamp();
+            }
+            LoadFrameProbe.Step(stepT, "map post", 1f); // the work after the last yield: the shooter's props, doors, lamps
+            _mapLoaded = true;
+            t0 = global::Drycastle.MapLoader.Core.LoadTimers.Lap("map.total_wall", t0);
+            await WarmInSlices(); // the models and shaders a match loads on first use (T2-18), still behind the menu
+            global::Drycastle.MapLoader.Core.LoadTimers.Lap("warm.total_wall", t0);
+            GD.Print($"SHOOTER_MAP_READY ms={Time.GetTicksMsec()}"); // the menu time after which a join waits only for the connection
+        }
+        catch (Exception e)
+        {
+            GD.PrintErr($"map load failed: {e}");
+            throw;
+        }
+    }
 
     /// <summary>
     /// Parses the held-weapon, character and vehicle models and loads the shaders a match would otherwise load on first use
     /// (T2-18). One step each, so the loading screen keeps drawing between them.
     /// </summary>
-    async Task WarmAssets(LoadingScreen ld)
+    List<(string Name, Action Run)> WarmSteps()
     {
-        var steps = new List<Action>();
-        foreach (var f in WeaponFx.ModelFiles) { var file = f; steps.Add(() => ModelLib.Warm(file)); }
-        steps.Add(() => ModelLib.Warm(CharacterView.DefaultModel));
+        var steps = new List<(string Name, Action Run)>();
+        foreach (var f in WeaponFx.ModelFiles) { var file = f; steps.Add((Path.GetFileName(file), () => ModelLib.Warm(file))); }
+        steps.Add(("character", () => ModelLib.Warm(CharacterView.DefaultModel)));
         foreach (var item in _data!.Items.Items)
         {
             if (item.Model == "") continue;
             var model = item.Model;
-            steps.Add(() => ModelLib.Warm(model)); // a worn item (#266) is on screen the moment someone puts it on
+            steps.Add((Path.GetFileName(model), () => ModelLib.Warm(model))); // a worn item (#266) is on screen the moment someone puts it on
         }
         foreach (var v in _data!.Vehicles.Vehicles)
         {
             if (v.Model == "") continue;
-            var def = v;
-            steps.Add(() => CarFx.Warm(def)); // the model and every skin
+            foreach (var m in v.Skins.Prepend(v.Model)) { var model = m; steps.Add(("vehicle " + Path.GetFileName(model), () => CarFx.Warm(model))); } // the model and every skin, one step each
         }
-        steps.Add(GlassFx.Load);
-        foreach (var sh in new[] { CharacterView.SuitShaderPath, CharacterView.TuftShaderPath, GunshipOverlay.ShaderPath, DayNightCycle.SkyShaderPath })
+        steps.Add(("glass", new Action(GlassFx.Load)));
+        steps.Add(("map picture", new Action(() => { if (ShotFx.Enabled) Maps.MapBase.For(_map)?.Prewarm(Intel.IntelMapTile.TextureSide); }))); // the village sheet of the minimap and the Intel screen: painted on a worker from here (it took the first frame in the match 1.1 s)
+        foreach (var sh in new[] { CharacterView.SuitShaderPath, CharacterView.TuftShaderPath, GunshipOverlay.ShaderPath, DayNightCycle.SkyShaderPath, Buildings.Destruction.HouseWorldNode.ShaderPath, Buildings.Destruction.HouseWorldNode.TexShaderPath, Drycastle.Shooter.Fences.FenceWorldNode.ShaderPath })
         {
             var path = sh;
-            steps.Add(() => GD.Load<Shader>(path));
+            steps.Add((Path.GetFileName(path), () => GD.Load<Shader>(path)));
         }
-        foreach (var warm in steps)
+        return steps;
+    }
+
+    /// <summary>The warm-up steps of <see cref="WarmSteps"/> in slices, as the map load does (it runs them after the map, still under the menu).</summary>
+    async Task WarmInSlices()
+    {
+        var steps = WarmSteps();
+        await NextFrame(); // the map's last step has used the slice
+        var slice = Time.GetTicksMsec();
+        for (var i = 0; i < steps.Count; i++)
         {
-            warm();
-            await Step(ld, "loading.world", 0.75f);
+            var stepT = System.Diagnostics.Stopwatch.GetTimestamp();
+            steps[i].Run();
+            LoadFrameProbe.Step(stepT, "warm " + steps[i].Name, (float)i / steps.Count);
+            _mapScreen?.Set("loading.world", 0.75f + 0.1f * (i + 1) / steps.Count);
+            if (Time.GetTicksMsec() - slice < SliceMs) continue;
+            var tw = global::Drycastle.MapLoader.Core.LoadTimers.Start();
+            await NextFrame();
+            global::Drycastle.MapLoader.Core.LoadTimers.Lap("frames.warm", tw);
+            slice = Time.GetTicksMsec();
         }
     }
 
@@ -281,25 +438,23 @@ public partial class Shooter : Node3D
         JoinResult result;
         try
         {
-            await Step(ld, "loading.data", 0.05f);
-            _data ??= LoadData();
-            await Step(ld, "loading.map", 0.15f);
-            if (!_mapLoaded)
-            {
-                // One step per chunk, a frame drawn between steps: the spinner and the bar keep moving through the load.
-                foreach (var f in LoadMapSteps(_cfg)) await Step(ld, "loading.map", 0.15f + 0.60f * f);
-                _mapLoaded = true;
-            }
-            await WarmAssets(ld);
-            await Step(ld, "loading.world", 0.75f);
+            // the map has been loading since the menu opened (MapLoad); the bar shows how far it is
+            ld.Set("loading.map", 0.15f + 0.60f * _mapFraction);
+            _mapScreen = ld;
+            // a frame under the loading screen only moves the spinner: without vsync it does not wait for the display (half the join was frames)
+            DisplayServer.WindowSetVsyncMode(DisplayServer.VSyncMode.Disabled);
+            try { await MapLoad(); }
+            finally { _mapScreen = null; }
+            LoadFrameProbe.Mark("connect");
             if (!_worldLit) { AddLightAndSky(); _worldLit = true; }
             await Step(ld, "loading.connect", 0.85f);
+            var tConn = global::Drycastle.MapLoader.Core.LoadTimers.Start();
             var done = new TaskCompletionSource<JoinResult>();
             ld.AllowCancel(() => done.TrySetResult(JoinResult.Cancelled));
             var killY = _map.SpawnPoints.Count > 0 ? _map.SpawnPoints.Min(p => p.Position.Y) - 100f : -1000f;
             var client = _client = new NetClient
             {
-                World = this, Host = host, Port = port, PlayerName = name, Token = GameSettings.PlayerToken(_cfg.Str("profile")), PerfPlay = _cfg.Flag("perf-play"), PerfSeconds = PerfSecondsOf(_cfg), PerfRes = _cfg.Str("perf-res", "1920x1080"), SandboxRequested = SandboxAsked(_cfg), KillY = killY, Water = _water, Weapons = _data.Weapons, BlipConfig = _data.Match, PerkData = _data.Perks, CamoData = _data.Camo, Killstreaks = _data.Killstreaks, GlassData = _data.Glass, AnimalData = _data.Animals, CompanionData = _data.Companions, AnimalShapes = _data.Shapes, WildlifeData = _data.Wildlife, ThievesData = _data.Thieves, ItemData = _data.Items, BigfootData = _data.Bigfoot, HolyMassData = _data.HolyMass, DemonData = _data.Demon, XpCurve = _data.Levels.Curve, Map = _map, Vehicles = _data.Vehicles, Scud = _data.Scud, Plantation = _data.Plantation, FxDemo = _cfg.Str("fx-demo"), PoseDemo = _cfg.Flag("pose-demo"), Sim = NetSim.Parse(_cfg.Str("net-sim")),
+                World = this, Host = host, Port = port, PlayerName = name, Token = GameSettings.PlayerToken(_cfg.Str("profile")), Report = { PerfPlay = _cfg.Flag("perf-play"), PerfSeconds = PerfSecondsOf(_cfg), PerfRes = _cfg.Str("perf-res", "1920x1080") }, Sandbox = { Requested = SandboxAsked(_cfg) }, KillY = killY, Water = _water, Weapons = _data.Weapons, BlipConfig = _data.Match, PerkData = _data.Perks, CamoData = _data.Camo, Killstreaks = _data.Killstreaks, GlassData = _data.Glass, AnimalData = _data.Animals, CompanionData = _data.Companions, AnimalShapes = _data.Shapes, WildlifeData = _data.Wildlife, ThievesData = _data.Thieves, ItemData = _data.Items, BigfootData = _data.Bigfoot, HolyMassData = _data.HolyMass, DemonData = _data.Demon, StormData = _data.Environment.Storm, Map = _map, Vehicles = _data.Vehicles, Scud = _data.Scud, Plantation = _data.Plantation, FxDemo = _cfg.Str("fx-demo"), PoseDemo = _cfg.Flag("pose-demo"), Sim = NetSim.Parse(_cfg.Str("net-sim")),
                 OnWelcomed = () => done.TrySetResult(JoinResult.Welcomed),
             };
             client.OnFailed = (why, joined) =>
@@ -307,20 +462,25 @@ public partial class Shooter : Node3D
                 if (!joined) done.TrySetResult(JoinResult.Failed(Strings.F("connect.err.join", $"{host}:{port}", why)));
                 else if (_client == client) LeaveMatch(Strings.F("connect.err.lost", $"{host}:{port}", why));
             };
-            client.OpenLoadouts = () => _shell.Push(NewLoadouts());
             client.MenuOpen = () => _shell.Top != null;
-            client.LevelUpReceived += lu => _shell.Toast(Strings.F("progress.levelup", lu.Level));
-            client.SandboxAnswered += a => _shell.Toast(a.Reason, a.Granted ? ToastKind.Info : ToastKind.Warn);
-            client.SandboxNoticed += text => _shell.Toast(text, ToastKind.Warn);
-            client.OpenSandbox = () => _shell.Push(new SandboxScreen(client, () => _data ??= LoadData()));
+            client.Sandbox.Answered += a => _shell.Toast(a.Reason, a.Granted ? ToastKind.Info : ToastKind.Warn);
+            client.Sandbox.Noticed += text => _shell.Toast(text, ToastKind.Warn);
+            client.Sandbox.OpenPanel = () => _shell.Push(new SandboxScreen(client, () => _data ??= LoadData()));
             AddChild(client);
+            client.Loadouts.OpenEditor = () => _shell.Push(NewLoadouts()); // made in the client's _Ready
+            client.Loadouts.LevelUpReceived += lu => _shell.Toast(Strings.F("progress.levelup", lu.Level));
             result = await done.Task;
+            LoadFrameProbe.Mark("welcome");
+            global::Drycastle.MapLoader.Core.LoadTimers.Lap("connect.to_welcome", tConn);
+            if (global::Drycastle.MapLoader.Core.LoadTimers.Enabled) PrintLoadTimes();
         }
         catch (Exception e)
         {
             result = JoinResult.Failed(e.Message);
-            GD.PrintErr($"start failed: {e.Message}");
+            GD.PrintErr($"start failed: {e}");
         }
+        
+        DisplayServer.WindowSetVsyncMode(GameSettings.Current.VSync ? DisplayServer.VSyncMode.Enabled : DisplayServer.VSyncMode.Disabled); // the player's setting again
         if (!_phase.Is(AppPhase.Loading)) return; // the connection dropped while we waited: LeaveMatch already put the menu back
         if (result.Outcome != JoinOutcome.Welcomed)
         {
@@ -349,7 +509,7 @@ public partial class Shooter : Node3D
     /// <summary>Back to the main menu; with a message when the server dropped us (what happened and what to do).</summary>
     void LeaveMatch(string? error)
     {
-        var lostEdits = _client is { } c && Enumerable.Range(0, Loadout.SlotCount).Any(c.Autosave.HasUnconfirmed);
+        var lostEdits = _client is { } c && Enumerable.Range(0, Loadout.SlotCount).Any(c.Loadouts.Autosave.HasUnconfirmed);
         DropClient();
         EnterPhase(AppPhase.Menu);
         _shell.SetGameActive(false);
@@ -364,7 +524,7 @@ public partial class Shooter : Node3D
         static string Read(string f) =>
             Godot.FileAccess.Open($"res://data/{f}", Godot.FileAccess.ModeFlags.Read)?.GetAsText()
             ?? throw new DataFileException($"{f}: cannot open ({Godot.FileAccess.GetOpenError()})");
-        var data = GameData.Parse(Read("weapons.json"), Read("match.json"), Read("vehicles.json"), Read("perks.json"), Read("levels.json"), Read("killstreaks.json"), Read("turret.json"), Read("environment.json"), Read("camo.json"), Read("glass.json"), Read("animals.json"), Read("items.json"), Read("holy_mass.json"), Read("holy_mass_demon.json"), Read("bigfoot.json"), Read("pets.json"), Read("wildlife.json"), Read("thieves.json"), Read("scud.json"), Read("plantation.json"), Read("companions.json"));
+        var data = GameData.Parse(Read("weapons.json"), Read("match.json"), Read("vehicles.json"), Read("perks.json"), Read("levels.json"), Read("killstreaks.json"), Read("turret.json"), Read("environment.json"), Read("camo.json"), Read("glass.json"), Read("animals.json"), Read("items.json"), Read("holy_mass.json"), Read("holy_mass_demon.json"), Read("bigfoot.json"), Read("pets.json"), Read("wildlife.json"), Read("thieves.json"), Read("scud.json"), Read("plantation.json"), Read("companions.json"), Read("house_destruction.json"), Read("fence_destruction.json"));
         // the hit shapes of the wild species: the free packs' in the data folder, the paid packs' in the private asset folder (both optional)
         if (Godot.FileAccess.FileExists("res://data/animal_shapes.json")) data.Shapes = AnimalShapes.Parse(Read("animal_shapes.json"));
         var privateShapes = System.IO.Path.Combine(GamePaths.PrivateAssets(), "animal-shapes.json");
@@ -373,6 +533,9 @@ public partial class Shooter : Node3D
     }
 
     void LoadMap(Config cfg) { foreach (var _ in LoadMapSteps(cfg)) { } }
+
+    /// <summary>Worker threads that read the map ahead (half the cores, 2 to 8): the rest keep the menu and the main thread going.</summary>
+    static int PrefetchThreads => int.TryParse(System.Environment.GetEnvironmentVariable("DRYCASTLE_PREFETCH_THREADS"), out var n) && n > 0 ? n : Math.Clamp(System.Environment.ProcessorCount / 2, 2, 8);
 
     /// <summary>Loads the map, yielding the fraction done after each chunk so the loading screen can draw a frame between steps.</summary>
     IEnumerable<float> LoadMapSteps(Config cfg)
@@ -386,25 +549,60 @@ public partial class Shooter : Node3D
             _map.TreeFilter = (x, y) => MechanicGarageSite.Covers(x, -y, 0.5f);
             _map.SpawnFilter = (x, z) => MechanicGarageSite.Covers(x, z, 1.5f);
         }
+        _map.Prefetch(Path.GetFullPath(dir), PrefetchThreads); // the chunk files and the large JSON files are read on worker threads
+        var waterFile = Path.Combine(dir, "water.json");
+        var water = File.Exists(waterFile) ? Task.Run(() => Drycastle.ShooterCore.Waters.Water.Parse(File.ReadAllText(waterFile))) : null;
+        var drawn = !_map.CollisionOnly && DisplayServer.GetName() != "headless";
+        var waterParts = water != null && drawn ? water.ContinueWith(t => WaterSurfaces.Prepare(t.Result), TaskContinuationOptions.OnlyOnRanToCompletion) : null; // meshes and depth textures on a worker
         foreach (var f in _map.LoadSteps(Path.GetFullPath(dir))) yield return f * 0.95f;
-        _water = string.IsNullOrEmpty(_map.WaterJson) ? Drycastle.ShooterCore.Water.Empty : Drycastle.ShooterCore.Water.Parse(_map.WaterJson);
+        if (_dataAhead != null) // the async load: the rest needs the data files
+        {
+            while (!_dataAhead.IsCompleted) { _waitingForData = true; yield return 0.95f; }
+            _waitingForData = false;
+            if (_data == null) { _data = _dataAhead.GetAwaiter().GetResult(); PrefetchWarmModels(); }
+        }
+        var tPost = global::Drycastle.MapLoader.Core.LoadTimers.Start();
+        if (water != null && !water.IsCompleted) ((IAsyncResult)water).AsyncWaitHandle.WaitOne();
+        _water = water?.GetAwaiter().GetResult() ?? Drycastle.ShooterCore.Waters.Water.Empty;
         WaterSurfaces.ReduceMotion = () => GameSettings.Current.ReduceMotion;
-        WaterSurfaces.Attach(this, _water); // client-side meshes; null on a dry map or headless
+        if (waterParts != null && !waterParts.IsCompleted) ((IAsyncResult)waterParts).AsyncWaitHandle.WaitOne();
+        WaterSurfaces.Attach(this, _water, waterParts is { IsCompletedSuccessfully: true } ? waterParts.Result : null); // client-side meshes; null on a dry map or headless
+        tPost = global::Drycastle.MapLoader.Core.LoadTimers.Lap("post.water", tPost);
+        yield return 0.96f; // a frame can be drawn between the parts
         IntelScreen.OpenEntrance(_map); // the hangar's small door, so the intel room can be entered (client and server alike)
         if (ChurchProps.Create(Path.GetFullPath(dir), !_map.CollisionOnly) is { } churchProps) AddChild(churchProps); // pews, altar: Synty models, boxes on the server too
+        yield return 0.96f;
         if (!_map.CollisionOnly && ChurchDecor.Create(Path.GetFullPath(dir)) is { } churchDecor) AddChild(churchDecor); // the cross and the interior lights (client only)
+        yield return 0.96f;
         if (!_map.CollisionOnly && ChurchPaintings.Create(Path.GetFullPath(dir)) is { } churchPaintings) AddChild(churchPaintings); // the wall paintings, hellish once the demon is in (client only)
+        yield return 0.96f;
         if (ChurchDoorNode.Create(Path.GetFullPath(dir), !_map.CollisionOnly) is { } churchDoors) AddChild(churchDoors); // closed doors in the doorway, solid on the server too (ADR 0019)
+        yield return 0.96f;
+        if (BunkerProps.Create(Path.GetFullPath(dir), !_map.CollisionOnly) is { } bunkerProps) AddChild(bunkerProps); // beds, crates, the command post table: Synty models, boxes on the server too (ADR 0009)
+        yield return 0.96f;
         if (UradProps.Create(Path.GetFullPath(dir), !_map.CollisionOnly) is { } uradProps) AddChild(uradProps); // desks, chairs: Synty models, boxes on the server too
+        yield return 0.96f;
         if (UradDoorNode.Create(Path.GetFullPath(dir), !_map.CollisionOnly) is { } uradDoor) AddChild(uradDoor); // the Obecny Urad's door: shut unless a rozhlas detour is open, solid on the server too
+        yield return 0.96f;
         if (GarageDoorNode.Create(Path.GetFullPath(dir), !_map.CollisionOnly) is { } garageDoors) AddChild(garageDoors); // the bus garage's doors: shut until a player opens them, solid on the server too
+        yield return 0.96f;
+        if (HouseDoorsNode.Create(Path.GetFullPath(dir), !_map.CollisionOnly) is { } houseDoors) AddChild(houseDoors); // the hollow houses' doors (interiors.json): shut until a player opens them, solid on the server too
+        yield return 0.96f;
+        tPost = global::Drycastle.MapLoader.Core.LoadTimers.Lap("post.props_doors", tPost);
+        if (!_map.CollisionOnly && Buildings.Destruction.HouseWorldNode.Create(_map, _data?.HouseDestruction ?? Drycastle.ShooterCore.Buildings.Destruction.DestructionConfig.Default) is { } houseWorld) AddChild(houseWorld); // destructible hollow houses (house_voxels.bin), client side
+        yield return 0.96f;
+        tPost = global::Drycastle.MapLoader.Core.LoadTimers.Lap("post.house_world", tPost);
+        if (!_map.CollisionOnly && Drycastle.Shooter.Fences.FenceWorldNode.Create(_map, _data?.FenceDestruction ?? Drycastle.ShooterCore.Fences.FenceDestructionConfig.Default) is { } fenceWorld) AddChild(fenceWorld); // destructible thin fences (fences.json), client side: colliders always, pieces and falling bodies when drawn
         if (MechanicGarage.Create(_map, Path.GetFullPath(dir), !_map.CollisionOnly) is { } mechanicGarage) AddChild(mechanicGarage); // the mechanic's garage (#320): solid on the server too, its plate a glass pane
+        yield return 0.96f;
         if (!_map.CollisionOnly) // the bunkers' dark interiors and their lamps (#224)
         {
-            var bunkers = Drycastle.ShooterCore.Shelters.FromJsonOrEmpty(_map.BunkersJson, m => GD.PrintErr($"{m}; bunkers are lit like the outdoors"));
+            var bunkers = Drycastle.ShooterCore.Bunkers.Shelters.FromJsonOrEmpty(_map.BunkersJson, m => GD.PrintErr($"{m}; bunkers are lit like the outdoors"));
             if (bunkers.Rooms.Count > 0) AddChild(new BunkerLights { Shelters = bunkers });
             if (IntelScreen.Create(bunkers, _map) is { } intel) AddChild(intel); // the base's wall screen, on the hangar floor (or in the command post of the fallback bunker)
         }
+        tPost = global::Drycastle.MapLoader.Core.LoadTimers.Lap("post.garage_bunkers_intel", tPost);
+        yield return 0.96f;
         var s = _map.Stats;
         // Lamps are solid, so the server gets the same pole colliders as the client (map 0.5.0+; none on older maps).
         // The lamps of placed utility poles shine like the street lamps; their pole is the placed object, already solid (client only).
@@ -418,11 +616,13 @@ public partial class Shooter : Node3D
                 CollisionOnly = _map.CollisionOnly,
                 Look = _data.Environment.Lamp,
             });
+        yield return 0.96f;
         if (!_map.CollisionOnly && _map.ObjectSignPlates() is { Count: > 0 } signPlates) AddChild(new SignPlates { Map = _map, Plates = signPlates }); // the road signs' plates bend when shot (ADR 0039)
         if (!_map.CollisionOnly && _map.ObjectsOf(_data.Plantation.Reflectors.Asset) is { Count: > 0 } stands) // the plantation's reflector stands: real beams at night
             AddChild(new PlantationReflectors { Stands = stands.Select(o => o.Transform).ToList(), Data = _data.Plantation.Reflectors });
         if (!_map.CollisionOnly) AddChild(new Rozhlas { Speakers = _map.MegaphoneSpeakers() }); // the megaphone poles
         if (!_map.CollisionOnly) AddChild(new RozhlasFeedPlayer { Speakers = _map.MegaphoneSpeakers() }); // the live feed (a hijacker's voice) from the same poles
+        global::Drycastle.MapLoader.Core.LoadTimers.Lap("post.lamps_signs_rozhlas", tPost);
         GD.Print($"map {_map.MapVersion}: chunks={s.ChunksLoaded} colliders={s.CollidersBuilt} spawns={_map.SpawnPoints.Count} lamps={_map.Lamps.Count} pole_lamps={poleLamps.Count} load={s.LoadSeconds:F2}s");
     }
 
@@ -460,9 +660,9 @@ public partial class Shooter : Node3D
         _progression = Drycastle.ShooterServer.Persistence.ProgressionStores.Open(dbPath, s => GD.PrintErr(s), _data.Levels.Curve);
         GD.Print($"server: progression db {Drycastle.ShooterServer.Persistence.ProgressionStores.Describe(dbPath)}");
         var killY = _map.SpawnPoints.Count > 0 ? _map.SpawnPoints.Min(p => p.Position.Y) - 100f : -1000f;
-        var server = new NetServer
+        var config = new ServerConfig
         {
-            World = this, KillY = killY, Water = _water, Map = _map, Progression = _progression, Perks = _data.Perks, Levels = _data.Levels, Killstreaks = _data.Killstreaks, GlassData = _data.Glass, LampData = _data.Environment.Lamp, SignPlateData = _data.Environment.SignPlate, CamoData = _data.Camo, Turret = _data.Turret,
+            World = this, KillY = killY, Water = _water, Map = _map, Progression = _progression, Perks = _data.Perks, Levels = _data.Levels, Killstreaks = _data.Killstreaks, GlassData = _data.Glass, HouseDestruction = _data.HouseDestruction, FenceDestruction = _data.FenceDestruction, LampData = _data.Environment.Lamp, WeatherData = _data.Environment.Storm, SignPlateData = _data.Environment.SignPlate, CamoData = _data.Camo, Turret = _data.Turret,
             Spawns = _map.SpawnPoints.Select(sp => new System.Numerics.Vector3(sp.Position.X, sp.Position.Y, sp.Position.Z)).ToList(),
             MatchConfig = WithTargets(ApplyOverrides(_data.Match, cfg.Str("match-set")), cfg.Str("targets")),
             Vehicles = ApplyVehicleOverrides(_data.Vehicles, cfg.Str("vehicle-set")), Scud = _data.Scud, Plantation = _data.Plantation,
@@ -480,20 +680,21 @@ public partial class Shooter : Node3D
             AllowSandbox = cfg.Flag("allow-sandbox"),
             AdminAll = cfg.Flag("admin-all"),
             AdminTokens = new HashSet<string>(cfg.Str("admin-token").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries), StringComparer.OrdinalIgnoreCase),
-            Bots = int.TryParse(cfg.Str("bots", "0"), out var bots) ? Math.Clamp(bots, 0, NetServer.MaxBots) : 0,
+            Bots = int.TryParse(cfg.Str("bots", "0"), out var bots) ? Math.Clamp(bots, 0, ServerConfig.MaxBots) : 0,
             ClusterSpawns = cfg.Flag("cluster-spawns"),
             PerfOut = cfg.Str("perf-out"), PerfLagComp = cfg.Flag("perf-lagcomp"), NoLagComp = cfg.Flag("no-lagcomp"),
             MapDir = Path.GetFullPath(GamePaths.Map(cfg.Str("map", ""))),
             NavCacheDir = cfg.Str("nav-cache", Path.Combine(OS.GetUserDataDir(), "navcache")),
         };
-        if (server.AdminAll) GD.Print("server: every player is an admin (--admin-all, dev only)");
-        if (server.AdminTokens.Count > 0) GD.Print($"server: {server.AdminTokens.Count} admin token(s) (--admin-token): those players can use chat commands");
-        if (server.AllowSandbox) GD.Print("server: sandbox mode allowed (--allow-sandbox, #156)");
-        if (server.Bots > 0) GD.Print($"server: {server.Bots} bots join while a player is in the match (--bots, #214)");
-        if (server.UnlockAll) GD.Print("server: dev mode, every unlock on (not saved to the database)");
-        if (server.Sim != null) GD.Print($"server: net-sim {server.Sim}");
+        var server = new NetServer { Config = config };
+        if (config.AdminAll) GD.Print("server: every player is an admin (--admin-all, dev only)");
+        if (config.AdminTokens.Count > 0) GD.Print($"server: {config.AdminTokens.Count} admin token(s) (--admin-token): those players can use chat commands");
+        if (config.AllowSandbox) GD.Print("server: sandbox mode allowed (--allow-sandbox, #156)");
+        if (config.Bots > 0) GD.Print($"server: {config.Bots} bots join while a player is in the match (--bots, #214)");
+        if (config.UnlockAll) GD.Print("server: dev mode, every unlock on (not saved to the database)");
+        if (config.Sim != null) GD.Print($"server: net-sim {config.Sim}");
         // The dedicated server idles at the tick rate instead of spinning a core; the test modes release delayed packets at frame rate.
-        Engine.MaxFps = server.LossTest > 0 || server.Sim != null ? 200 : 60;
+        Engine.MaxFps = config.LossTest > 0 || config.Sim != null ? 200 : 60;
         Engine.MaxPhysicsStepsPerFrame = 2; // a slow tick drops simulation time instead of spiralling
         AddChild(server);
     }
@@ -579,9 +780,9 @@ public partial class Shooter : Node3D
         _smoke = false;
         AddChild(new NetClient
         {
-            World = this, Host = host, Port = port, PlayerName = cfg.Str("name", "player"), Bot = bot, KillY = killY, SandboxRequested = SandboxAsked(cfg),
+            World = this, Host = host, Port = port, PlayerName = cfg.Str("name", "player"), Bot = bot, KillY = killY, Sandbox = { Requested = SandboxAsked(cfg) },
             BotSeconds = double.TryParse(cfg.Str("bot-seconds", "6"), out var bs) ? bs : 6, BotChat = cfg.Str("bot-chat"),
-            Sim = NetSim.Parse(cfg.Str("net-sim")), LossBot = cfg.Str("loss-bot"), LossOut = cfg.Str("loss-out"), PerfStreaks = cfg.Str("perf-streaks"), PerfOut = cfg.Str("perf-out"), PerfPlay = cfg.Flag("perf-play"), PerfSeconds = PerfSecondsOf(cfg), PerfRes = cfg.Str("perf-res", "1920x1080"), PerfStreakPeriod = double.TryParse(cfg.Str("perf-streak-period", "2"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var psp) ? psp : 2, PerfVehicles = cfg.Str("perf-vehicles"),
+            Sim = NetSim.Parse(cfg.Str("net-sim")), LossBot = cfg.Str("loss-bot"), LossOut = cfg.Str("loss-out"), PerfStreaks = cfg.Str("perf-streaks"), PerfOut = cfg.Str("perf-out"), Report = { PerfPlay = cfg.Flag("perf-play"), PerfSeconds = PerfSecondsOf(cfg), PerfRes = cfg.Str("perf-res", "1920x1080") }, PerfStreakPeriod = double.TryParse(cfg.Str("perf-streak-period", "2"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var psp) ? psp : 2, PerfVehicles = cfg.Str("perf-vehicles"),
             LossMeasure = double.TryParse(cfg.Str("loss-measure", "30"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var lm) ? lm : 30,
             FxDemo = cfg.Str("fx-demo"), MatchBot = cfg.Str("match-bot"), CarBot = cfg.Str("car-bot"), CarLoop = cfg.Flag("car-loop"), CarLoopSeconds = double.TryParse(cfg.Str("car-loop-seconds", "120"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var cls) ? cls : 120, RpgBot = cfg.Str("rpg-bot"), BlastBot = cfg.Str("blast-bot"), WeaponsBot = cfg.Str("rpg-bot") != "" ? cfg.Str("rpg-bot") : cfg.Str("blast-bot") != "" ? cfg.Str("blast-bot") : cfg.Str("weapons-bot"), Weapons = _data.Weapons, PerkData = _data.Perks, CamoData = _data.Camo, Vehicles = _data.Vehicles, Scud = _data.Scud, Killstreaks = _data.Killstreaks, GlassData = _data.Glass, AnimalData = _data.Animals, CompanionData = _data.Companions, AnimalShapes = _data.Shapes, WildlifeData = _data.Wildlife, ItemData = _data.Items, BigfootData = _data.Bigfoot, HolyMassData = _data.HolyMass, DemonData = _data.Demon, Map = _map,
         });
@@ -590,7 +791,7 @@ public partial class Shooter : Node3D
     /// <summary>Sun, moon, sky and fog for the world (the day/night cycle; the server clock drives it when networked).</summary>
     void AddLightAndSky()
     {
-        AddChild(new DayNightCycle { LocalClock = _data.Environment.ToClock(), MinAmbient = _data.Environment.MinAmbient });
+        AddChild(new DayNightCycle { LocalClock = _data.Environment.ToClock(), MinAmbient = _data.Environment.MinAmbient, StormFadeSeconds = _data.Environment.Storm.FadeSeconds });
     }
 
     /// <summary>Client view: light, sky and the first-person player at a random spawn point.</summary>
@@ -598,7 +799,7 @@ public partial class Shooter : Node3D
     {
         AddLightAndSky();
         var killY = _map.SpawnPoints.Count > 0 ? _map.SpawnPoints.Min(p => p.Position.Y) - 100f : -1000f;
-        var player = new Player { Name = "Player", KillY = killY, Water = _water, Ladders = ObjectLadders.WithObjects(Drycastle.ShooterCore.Shelters.FromJsonOrEmpty(_map.BunkersJson, m => GD.PrintErr($"{m}; no ladders")).Ladders, _map), PickSpawn = RandomSpawn, CaptureMouse = !_smokeMove };
+        var player = new Player { Name = "Player", KillY = killY, Water = _water, Ladders = ObjectLadders.WithObjects(Drycastle.ShooterCore.Bunkers.Shelters.FromJsonOrEmpty(_map.BunkersJson, m => GD.PrintErr($"{m}; no ladders")).Ladders, _map), PickSpawn = RandomSpawn, CaptureMouse = !_smokeMove };
         AddChild(player);
         var spawn = RandomSpawn();
         player.Teleport(spawn + Vector3.Up * 0.1f);

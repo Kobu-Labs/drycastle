@@ -584,6 +584,60 @@ stateDiagram-v2
 - **Asleep**: Resting phases show as Waiting; the health is back to full and the pounce, flame and leap clocks are cleared.
 - **Awake**: Fighting: the hits needed grow with the players inside and never shrink; the fight clock, the roar clock and the leap clock run.
 
+## Editor.BuildingWorker
+
+The viewer's building worker: started once, one rebuild request at a time, edits that arrive meanwhile join the next request, a dead worker is started again when there is work.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Stopped
+    Stopped --> Starting
+    Starting --> Idle
+    Starting --> Down
+    Idle --> Running
+    Idle --> Down
+    Running --> Idle
+    Running --> Queued
+    Running --> Down
+    Queued --> Running
+    Queued --> Down
+    Down --> Starting
+```
+
+From any state: Stopped
+
+- **Stopped**: No process: before the first start, or the viewer is closing.
+- **Starting**: The process is loading the map's work files (and warming up); no request goes before its ready line. Times out.
+- **Idle**: Ready and nothing on the wire; changed files go out at once.
+- **Running**: One request is on the wire (times out); its files are no longer pending.
+- **Queued**: A request is on the wire and more files changed meanwhile: they go together in the next one after the answer.
+- **Down**: The process died, did not start or timed out: killed, and started again after a short wait when files are pending.
+
+## Editor.PhotoBuild
+
+The Photo to building tool of the map editor: idle, a build process running, stopping it, the result under review, a failed build.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Idle
+    Idle --> Building
+    Idle --> Review
+    Building --> Review
+    Building --> Failed
+    Building --> Cancelling
+    Cancelling --> Idle
+    Review --> Building
+    Review --> Idle
+    Failed --> Building
+    Failed --> Idle
+```
+
+- **Idle**: Nothing running: pick the photos and press Build, or adjust the building as it is.
+- **Building**: The build process runs (stage lines, model calls, then the two files); the panel shows the stage. Cancel or Esc asks, then stops it; the files are written only at its end.
+- **Cancelling**: The process was told to stop; the panel waits for it to be gone, then goes back to Idle.
+- **Review**: A build finished (or an earlier run of the building was found on disk): its overlay and comparison pictures, the problems and the made-up list; re-ask a model question or adjust live.
+- **Failed**: The build stopped with an error (a missing API key, a bad answer, no usable wall): the message says what to do; Try again or go back.
+
 ## Editor.Shape
 
 The shape tools of the map editor (ground patches, zones): draw a polygon, ask for the water level, select a shape, drag one of its corners.
@@ -917,6 +971,43 @@ stateDiagram-v2
 - **Waiting**: Counting down the cycle gap; at zero it picks the best visible enemy (none: waits another gap). No target.
 - **Warning**: The target has its red-dot warning; at zero the burst starts if it is still visible, else back to Waiting.
 - **Burst**: One round each round interval while the target stays visible; the last round or a lost target goes back to Waiting.
+
+## House.Debris
+
+A part that fell off a hollow house: one rigid body falling whole, split into pieces on its first hard impact, resting once it sleeps, then sinking away (fade mode) or frozen into the house's rubble mesh (stay mode, leaves the machine).
+
+```mermaid
+stateDiagram-v2
+    [*] --> Falling
+    Falling --> Broken
+    Falling --> Resting
+    Broken --> Resting
+    Resting --> Fading
+    Fading --> [*]
+```
+
+- **Falling**: A whole fallen component, one body. An impact whose speed change is over debris.break_impulse (after a short grace) splits it with Fracture.Split; the body is replaced by its pieces.
+- **Broken**: A piece of a split (entered by every new piece). With debris.second_break a large piece of the first split may split once more on its next hard impact.
+- **Resting**: The body sleeps, or has fallen for too long. Fade mode: frozen, waits debris.fade_after_s (clock). Stay mode: frozen into the house's rubble mesh and freed (leaves the machine).
+- **Fading**: Collision off, sinks and turns transparent over debris.fade_s (clock), then freed. Also how evicted stay rubble (debris.stay_cap_cells) leaves.
+
+## House.Door
+
+One door or garage door of a hollow house: a player on foot at the doorway opens and closes it with the interact key.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Shut
+    Shut --> Open
+    Open --> Shut
+    Shut --> Blown
+    Open --> Blown
+    Blown --> Shut
+```
+
+- **Shut**: Closed and solid (the start state, and every new server): the leaf fills the doorway.
+- **Open**: The leaf is swung into the house, or tipped up under the garage's ceiling, and nothing is solid. Stays open until a player closes it; it does not close while a vehicle stands in the doorway.
+- **Blown**: A carve took a cell of the doorway's frame (docs/house-destruction.md): the leaf is gone, nothing is solid and nobody can work it. Hung again, shut, when the houses are restored (a new round, /houses restore).
 
 ## Hud.MoabBanner
 
@@ -1291,7 +1382,7 @@ stateDiagram-v2
 ```
 
 - **Waiting**: Fewer than MinPlayers (nobody, in the shipped match.json). Scores and lives are reset; the next join or restart starts a round.
-- **Running**: Time limit counts down from the round start. Left by the time limit or score goal (Ending), too few players (Waiting). An admin restart re-enters it with a fresh round.
+- **Running**: Time limit counts down from the round start (open world: no time limit, no score goal, so it runs until a restart or too few players). Left by the time limit or score goal (Ending), too few players (Waiting). An admin restart re-enters it with a fresh round.
 - **Ending**: End screen for EndScreenTime; hits are ignored. Then a new round starts by itself.
 
 ## Match.PlayerLife
@@ -1871,6 +1962,20 @@ stateDiagram-v2
 - **Flying**: Flies on the guessed arc (clock: ConfirmSeconds). The server's throw showing makes it Confirmed; the clock running out (a miss) makes it Settling, the difference to the server's position the offset.
 - **Confirmed**: The server shows the throw, later than the guess: the guessed arc is kept, and the body lies where it lands, until the server's body has landed too (clock: LandSeconds, a guard). Then Settling, the difference of the two landing spots the offset.
 - **Settling**: Drawn at the server's position plus the fading offset (clock: SettleSeconds); no new guess, as the server throws one body once in that time.
+
+## Weather.Phase
+
+The village's sky: clear, or a thunderstorm that comes and goes by itself
+
+```mermaid
+stateDiagram-v2
+    [*] --> Clear
+    Clear --> Storm
+    Storm --> Clear
+```
+
+- **Clear**: Counts down every_minutes to the next storm.
+- **Storm**: Lasts lasting_minutes; a lightning strike every strike_seconds; Thundernite can be taken; the client's sky darkens.
 
 ## WorldInterest.Relevance
 

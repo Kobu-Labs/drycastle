@@ -1,10 +1,10 @@
-namespace Drycastle.ShooterCore;
+namespace Drycastle.ShooterCore.Match;
 
 /// <summary>Why a squad request did nothing (<see cref="MatchSim.CreateSquad"/>, <see cref="MatchSim.JoinSquad"/>, <see cref="MatchSim.LeaveSquad"/>).</summary>
 public enum SquadResult : byte
 {
     Ok,
-    /// <summary>Squads exist in team deathmatch only.</summary>
+    /// <summary>Squads exist in team deathmatch and open world only (not free-for-all).</summary>
     NotTeamMode,
     UnknownPlayer,
     /// <summary>Bots never join squads.</summary>
@@ -19,6 +19,8 @@ public enum SquadResult : byte
     NameTaken,
     AlreadyThere,
     NotInSquad,
+    /// <summary>Sandbox players are in no squad (open world, where nobody has a team).</summary>
+    Sandbox,
 }
 
 /// <summary>A squad as the scoreboard lists it: id (never 0) and name. Members are the rows that carry the id.</summary>
@@ -26,8 +28,8 @@ public readonly record struct SquadName(byte Id, string Name);
 
 /// <summary>
 /// Squads (#379, GLOSSARY "Squad"): an opt-in tag inside a team, kept on <see cref="MatchPlayer.Squad"/>. Up to <see cref="Squads.MaxMembers"/> humans, no leader, one squad per player
-/// (joining or creating leaves the old one), a squad with no member is gone. Team deathmatch only; a player sees and joins the own team's squads. Friend logic (<see cref="AreFriends"/>),
-/// scoring and colours do not look at squads. A team change, a mode change and leaving the match clear a membership.
+/// (joining or creating leaves the old one), a squad with no member is gone. Team deathmatch: a player sees and joins the own team's squads; friend logic (<see cref="AreFriends"/>),
+/// scoring and colours do not look at squads. Open world: nobody has a team, every squad is open to everyone, there is no size limit and squad mates are friends (no friendly fire). A team change, a mode change and leaving the match clear a membership.
 /// </summary>
 public sealed partial class MatchSim
 {
@@ -43,9 +45,9 @@ public sealed partial class MatchSim
     /// <summary>The members of a squad, in id order.</summary>
     public IReadOnlyList<MatchPlayer> SquadMembers(byte squad) => squad == 0 ? Array.Empty<MatchPlayer>() : _players.Values.Where(p => p.Squad == squad).ToList();
 
-    /// <summary>The squads of a team, in id order (empty outside team deathmatch).</summary>
+    /// <summary>The squads of a team, in id order (open world: every squad, team <see cref="Teams.None"/>; empty in free-for-all).</summary>
     public IReadOnlyList<byte> SquadsOf(byte team) =>
-        !IsTeamMode || team == Teams.None ? Array.Empty<byte>() : _squadNames.Keys.Where(s => _players.Values.Any(p => p.Squad == s && p.Team == team)).ToList();
+        !HasSquads || (IsTeamMode && team == Teams.None) ? Array.Empty<byte>() : _squadNames.Keys.Where(s => _players.Values.Any(p => p.Squad == s && p.Team == team)).ToList();
 
     /// <summary>Both in the same squad (never 0).</summary>
     public bool AreSquadMates(ushort a, ushort b) => a != b && _players.TryGetValue(a, out var pa) && _players.TryGetValue(b, out var pb) && pa.Squad != 0 && pa.Squad == pb.Squad;
@@ -53,10 +55,11 @@ public sealed partial class MatchSim
     SquadResult CanSquad(ushort id, out MatchPlayer p)
     {
         p = null!;
-        if (!IsTeamMode) return SquadResult.NotTeamMode;
+        if (!HasSquads) return SquadResult.NotTeamMode;
         if (!_players.TryGetValue(id, out var found)) return SquadResult.UnknownPlayer;
         p = found;
         if (p.Bot) return SquadResult.Bot;
+        if (IsOpenWorld) return p.Sandbox ? SquadResult.Sandbox : SquadResult.Ok;
         return p.Team == Teams.None || p.Sandbox ? SquadResult.NoTeam : SquadResult.Ok;
     }
 
@@ -87,7 +90,7 @@ public sealed partial class MatchSim
         if (p.Squad == squad) return SquadResult.AlreadyThere;
         var members = SquadMembers(squad);
         if (members.Count > 0 && members[0].Team != p.Team) return SquadResult.WrongTeam;
-        if (members.Count >= Squads.MaxMembers) return SquadResult.Full;
+        if (members.Count >= Squads.MaxFor(Mode)) return SquadResult.Full;
         DropSquad(p);
         p.Squad = squad;
         Emit(new ScoreboardChanged());
@@ -135,6 +138,8 @@ public sealed partial class MatchSim
 public static class Squads
 {
     public const int MaxMembers = 4;
+    /// <summary>Most members of a squad in <paramref name="mode"/>: <see cref="MaxMembers"/> in team deathmatch, no limit in open world.</summary>
+    public static int MaxFor(Data.MatchMode mode) => mode == Data.MatchMode.OpenWorld ? int.MaxValue : MaxMembers;
     /// <summary>Most characters of a typed squad name.</summary>
     public const int MaxNameLength = 16;
     /// <summary>The default name is the player's name with "'s squad", cut to this many characters.</summary>

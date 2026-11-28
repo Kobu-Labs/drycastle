@@ -1,7 +1,38 @@
 using System.Buffers.Binary;
 using System.Text;
+using Drycastle.ShooterCore.Buildings;
+using Drycastle.ShooterCore.Camo;
+using Drycastle.ShooterCore.CarePackages;
+using Drycastle.ShooterCore.Chat;
+using Drycastle.ShooterCore.Churches;
+using Drycastle.ShooterCore.Citizens;
+using Drycastle.ShooterCore.Companions;
+using Drycastle.ShooterCore.Corpses;
+using Drycastle.ShooterCore.Demon;
+using Drycastle.ShooterCore.Events;
+using Drycastle.ShooterCore.Flight;
+using Drycastle.ShooterCore.Glass;
+using Drycastle.ShooterCore.Hunts;
+using Drycastle.ShooterCore.Intel;
+using Drycastle.ShooterCore.Items;
+using Drycastle.ShooterCore.Killstreaks.Helicopter;
+using Drycastle.ShooterCore.Killstreaks.Moab;
+using Drycastle.ShooterCore.Killstreaks.Uav;
+using Drycastle.ShooterCore.Killstreaks;
+using Drycastle.ShooterCore.Match;
+using Drycastle.ShooterCore.Mining;
+using Drycastle.ShooterCore.Progression;
+using Drycastle.ShooterCore.RozhlasFeed;
+using Drycastle.ShooterCore.Sandbox;
+using Drycastle.ShooterCore.Scenery;
+using Drycastle.ShooterCore.Scud;
+using Drycastle.ShooterCore.Status;
+using Drycastle.ShooterCore.Thieves;
+using Drycastle.ShooterCore.Vehicles;
+using Drycastle.ShooterCore.Weapons;
+using Drycastle.ShooterCore.Wildlife;
 
-namespace Drycastle.ShooterCore;
+namespace Drycastle.ShooterCore.Net;
 
 /// <summary>Event kinds carried in the reliable event envelope. Payload codecs are added by the issues that use them.</summary>
 public enum EventKind : byte
@@ -20,6 +51,10 @@ public enum EventKind : byte
     Ammo = 9,
     /// <summary>Server broadcast: a rocket was launched (projectile id, owner, origin, velocity).</summary>
     Launch = 10,
+    /// <summary>Server to everyone on a change, and to a joiner: the weather's phase (<see cref="Drycastle.ShooterCore.Scenery.WeatherCodec.EncodeState"/>: u8 <see cref="Drycastle.ShooterCore.Scenery.WeatherPhase"/>, 0 clear, 1 storm). Kinds 72-73 belong to the weather (#230).</summary>
+    WeatherState = 72,
+    /// <summary>Server to everyone, in a storm: a lightning strike (<see cref="Drycastle.ShooterCore.Scenery.WeatherCodec.EncodeStrike"/>: u16 bearing in tenths of a degree, u16 distance in metres). The client flashes the sky and plays the thunder after distance / 343 s.</summary>
+    Lightning = 73,
     /// <summary>Server broadcast: a vehicle blew up (vehicle id, who dealt the last damage, centre, radius).</summary>
     VehicleExplosion = 11,
     /// <summary>Server broadcast: a shotgun fired its pellet fan (shooter, weapon, origin, aim, seed). Clients expand the seed into the same pellets for FX.</summary>
@@ -54,6 +89,8 @@ public enum EventKind : byte
     HeadLampState = 31,
     /// <summary>Server broadcast: a Phoenix was first hit and starts to fall (<see cref="PhoenixFallCodec"/>: u16 world entity id, f32 x3 where it was hit, f32 x3 the crash site, f32 fall seconds, 30 bytes). Not sent to a joiner: its state and position say the rest.</summary>
     PhoenixFall = 32,
+    /// <summary>Server to a joiner, last of what the join sends (the welcome, the world's entities, the houses): the client ends its loading screen once it has applied it. No payload.</summary>
+    JoinSynced = 33,
     /// <summary>Client to server: the player's own Respawn, with an optional loadout slot to select first (<see cref="Redeploy.Encode"/>: u8, 255 for none); the server kills them as a suicide (<see cref="MatchSim.ForceDeath"/>).</summary>
     Redeploy = 28,
     /// <summary>Client to server, every ten seconds: the client's performance numbers of the period (<see cref="ClientReport"/>), for the metrics store. A server that does not know it ignores it, so it is not a protocol version.</summary>
@@ -138,6 +175,8 @@ public enum EventKind : byte
     UradDoor = 188,
     /// <summary>Server to everyone, and to a joiner when the doors are open: the bus garage's doors opened (1) or closed (0), one byte (<see cref="GarageDoorCodec"/>). A player on foot works them with the interact key; the server sees the key in the inputs, so there is no request message.</summary>
     GarageDoor = 245,
+    /// <summary>Server to everyone, and to a joiner for each open one: a door or garage door of a hollow house opened or closed, its index and state (<see cref="HouseDoorCodec"/>). A player on foot works it with the interact key; the server sees the key in the inputs, so there is no request message.</summary>
+    HouseDoor = 239,
     /// <summary>Server to everyone, and to a joiner: the events announced now (<see cref="IntelBoard"/>, <see cref="IntelCodec"/>), and which one is being announced this moment. The intel screen draws it.</summary>
     IntelSync = 185,
     /// <summary>Client to server: take the item at a position of a corpse's list (u16 corpse id, u8 index, <see cref="ItemEvents"/>). Kinds 190-199 belong to items and equipment.</summary>
@@ -172,6 +211,18 @@ public enum EventKind : byte
     TeamAssign = 240,
     /// <summary>Client to server: a squad request from the Squads screen (<see cref="SquadAssignCodec"/>, #379): create, join or leave. The server checks the match is team deathmatch and the sender a human on a team. The result travels in the scoreboard (squad byte per row, squad names).</summary>
     SquadAssign = 241,
+    /// <summary>Server to everyone: one carve op on a hollow house (<see cref="Drycastle.ShooterCore.Buildings.Destruction.HouseCodec"/>: u16 house, u16 op seq after it, i16 x3 centre and u16 radius in quarter-cells, u32 hash after Settle; docs/house-destruction.md Contract 4). Clients apply it with HouseCells.Apply. Kinds 242-244 and 249 belong to house destruction.</summary>
+    HouseCarve = 242,
+    /// <summary>Server to one player: a house's removed cells (u16 house, u16 op seq, u32 hash, u32 first run, varint runs; at most 200 bytes a message, a long mask is several): the join catch-up and the answer to <see cref="HouseResync"/>.</summary>
+    HouseCells = 243,
+    /// <summary>Server to everyone, and to a joiner: house destruction settings (u8 flags, bit 0 rubble stays; u8 reset, 1 = every house whole): round start, a /rubble change, join.</summary>
+    HouseSettings = 244,
+    /// <summary>Client to server: a house's state differs from the server's (op seq or hash), send its <see cref="HouseCells"/> (u16 house).</summary>
+    HouseResync = 249,
+    /// <summary>Server to everyone: the pieces of one thin fence section that broke this tick and the push of their fall (<see cref="Drycastle.ShooterCore.Fences.FenceCodec"/>: u16 section, u64 pieces, i8 push x, i8 push z, u8 speed * 10; docs/fence-destruction.md Contract 4). Kinds 224-229 belong to fence destruction.</summary>
+    FenceBreak = 224,
+    /// <summary>Server to a joiner (every section with a broken piece), or to everyone at a new round or /fences restore (reset): the broken masks of the thin fence sections (<see cref="Drycastle.ShooterCore.Fences.FenceCodec"/>; at most 200 bytes a message).</summary>
+    FenceSync = 225,
     /// <summary>Server to everyone, and to a joiner when the doors are open: the church doors opened (1) or closed (0), one byte (<see cref="ChurchDoorCodec"/>, ADR 0019). Kinds 210-219 belong to the church.</summary>
     ChurchDoor = 210,
     /// <summary>Server to everyone, and to a joiner: the Holy Mass as it is now (<see cref="MassStateMsg"/>, <see cref="MassCodec"/>): phase, chant on or off, the pastor's kills, where the chant is, and once at the start the bells. Kinds 210-219 belong to the Holy Mass.</summary>
@@ -230,7 +281,7 @@ public enum EventKind : byte
     CropCrush = 238,
     /// <summary>Server to the shooter only: their own Lock (Lock-on launcher, ADR 0031): phase, Aircraft, tracking, progress and lock seconds (<see cref="LockCodec"/>).</summary>
     LockState = 246,
-    /// <summary>Server to an Aircraft's owner only: the worst of the launchers on their Aircraft (a <see cref="Drycastle.ShooterCore.LockAlert"/> level) and the Aircraft.</summary>
+    /// <summary>Server to an Aircraft's owner only: the worst of the launchers on their Aircraft (a <see cref="Drycastle.ShooterCore.Weapons.LockAlert"/> level) and the Aircraft.</summary>
     LockAlert = 247,
     /// <summary>Server to everyone: a homing missile left a Lock-on launcher, the Aircraft it homes on and its flight seconds; the Explosion with its id ends it.</summary>
     HomingLaunch = 248,
@@ -384,7 +435,12 @@ public static class Wire
     //   v83 shootable road sign plates (ADR 0039): events 252 SignPlateState and 253 SignPlateSync
     //   v84 the Companion picker (#488): events 114 CompanionPick and 115 Companions (CompanionRoster); the scout kind's marks: event 116 CompanionMarks
     //   v85 the binoculars seen by the others name the pair (#341): event 27 BinocularsRaised ends in the pair's item index (u8)
-    public const byte ProtocolVersion = 85;
+    //   v86 doors of hollow houses: event 239 HouseDoor (a door's index and whether it is open)
+    //   v87 house destruction (docs/house-destruction.md): events 242 HouseCarve, 243 HouseCells, 244 HouseSettings and 249 HouseResync (client to server)
+    //   v88 fence destruction (docs/fence-destruction.md): events 224 FenceBreak and 225 FenceSync
+    //   v89 the join's end: event 33 JoinSynced (to a joiner, after the welcome and its world spawns); the client applies the join under its loading screen
+    //   v90 weather (#230): events 72 WeatherState (the phase, clear or storm, to everyone on a change and to a joiner) and 73 Lightning (a strike's bearing and distance, to everyone)
+    public const byte ProtocolVersion = 90;
     /// <summary>64-bit FNV-1a: cheap, deterministic, and enough to tell two map builds apart at join (E-06).</summary>
     public static ulong Fnv1a64(ReadOnlySpan<byte> data)
     {

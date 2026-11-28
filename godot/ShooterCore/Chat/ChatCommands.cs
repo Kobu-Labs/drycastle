@@ -1,4 +1,4 @@
-namespace Drycastle.ShooterCore;
+namespace Drycastle.ShooterCore.Chat;
 
 /// <summary><see cref="Text"/>: free text; as the last argument it takes the rest of the line, case and spaces kept.</summary>
 public enum ChatArgKind { Int, Choice, Time, Player, IntOrChoice, Text }
@@ -87,6 +87,9 @@ public static class ChatCommands
     /// <summary>Bounds of /explode's wave speed, metres a second.</summary>
     public const int MinExplodeSpeed = 5, MaxExplodeSpeed = 400;
 
+    /// <summary>Largest /carve radius, metres (the MOAB's carve is 14).</summary>
+    public const int MaxCarveRadius = 20;
+
     /// <summary>The value of /companion that takes the Companion away.</summary>
     public const string CompanionOff = "off";
 
@@ -101,7 +104,7 @@ public static class ChatCommands
         new("sandbox", "Turn sandbox mode on or off for a player (name or #id), or flip it", new[] { new ChatArg("player", ChatArgKind.Player), new ChatArg("state", ChatArgKind.Choice, false) }),
         new("give", "Give an item to a player (name or #id), or to yourself. It is worn if the slot is empty, else it goes in the bag", new[] { new ChatArg("item", ChatArgKind.Choice), new ChatArg("player", ChatArgKind.Player, false) }),
         new("companion", "TEST: give a player (name or #id), or yourself, a Companion for this session, or take it away (off). It is not stored on the profile", new[] { new ChatArg("companion", ChatArgKind.Choice), new ChatArg("player", ChatArgKind.Player, false) }),
-        new("restart", "Restart the round now, optionally in another mode (ffa or tdm)", new[] { new ChatArg("mode", ChatArgKind.Choice, false) }),
+        new("restart", "Restart the round now, optionally in another mode (ffa, tdm or ow)", new[] { new ChatArg("mode", ChatArgKind.Choice, false) }),
         new("event", "Trigger a village event now", new[] { new ChatArg("event", ChatArgKind.Choice), new ChatArg("action", ChatArgKind.Choice, false) }),
         new("citizens", "Send citizens to the church to sit on its pews (a number), or remove them all (clear)", new[] { new ChatArg("count", ChatArgKind.IntOrChoice, true, 1, MaxCitizens) }),
         new("church", "TEST: open or close the church doors, or show whether they are open", new[] { new ChatArg("action", ChatArgKind.Choice, false) }),
@@ -111,10 +114,15 @@ public static class ChatCommands
             new[] { new ChatArg("size", ChatArgKind.Int, true, 1, MaxExplodeSize), new ChatArg("distance", ChatArgKind.Int, true, 0, MaxExplodeDistance), new ChatArg("speed", ChatArgKind.Int, false, MinExplodeSpeed, MaxExplodeSpeed) }),
         new("scud", "TEST: the Scud truck. spawn: a truck stands in front of you; reload: the truck you ride or the nearest within 40 m is loaded at once; blast: a Scud blast 200 m ahead of you (kills, destroys, shatters glass); state: its launcher's state",
             new[] { new ChatArg("action", ChatArgKind.Choice) }),
-        new("squad", "Squads (team deathmatch): create one with a name, join one by name or number, leave yours, or list your team's", new[] { new ChatArg("action", ChatArgKind.Choice), new ChatArg("name", ChatArgKind.Text, false) }, AdminOnly: false),
+        new("squad", "Squads (team deathmatch, open world): create one with a name, join one by name or number, leave yours, or list your team's", new[] { new ChatArg("action", ChatArgKind.Choice), new ChatArg("name", ChatArgKind.Text, false) }, AdminOnly: false),
         new("night", "TEST (this client only): tune the night lighting, all in percent: moon light (default 8), ambient floor (4), night exposure (90). No arguments shows the values, reset restores them. Use /time midnight to see it",
             new[] { new ChatArg("moon", ChatArgKind.IntOrChoice, false, 0, 100), new ChatArg("ambient", ChatArgKind.Int, false, 0, 100), new ChatArg("exposure", ChatArgKind.Int, false, 10, 200) }, ClientSide: true),
         new("time", "Set the time of day, freeze or resume the clock, or show the time", new[] { new ChatArg("time", ChatArgKind.Time, false) }),
+        new("carve", "TEST: carve a sphere of that radius (metres) out of the hollow houses where your crosshair meets the world. No damage, no glass, no blast", new[] { new ChatArg("radius", ChatArgKind.Int, true, 1, MaxCarveRadius) }),
+        new("houses", "TEST: make every hollow house whole again, for everyone", new[] { new ChatArg("action", ChatArgKind.Choice) }),
+        new("fences", "TEST: make every broken fence whole again, for everyone", new[] { new ChatArg("action", ChatArgKind.Choice) }),
+        new("weather", "Show the weather, or force a thunderstorm (Thundernite can be taken in one) or clear skies, for everyone", new[] { new ChatArg("weather", ChatArgKind.Choice, false) }),
+        new("rubble", "What the pieces of a fallen house part do for the rest of the round: fade (sink away) or stay (piles until the round ends). No argument shows it", new[] { new ChatArg("mode", ChatArgKind.Choice, false) }),
     };
 
     public static ChatCommand? Find(string name) => All.FirstOrDefault(c => c.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
@@ -136,7 +144,7 @@ public static class ChatCommands
             ChatArgKind.Choice when cmd.Name == "sandbox" => new[] { ("on", "godmode, unlimited ammo, no score"), ("off", "back to normal play") },
             ChatArgKind.Choice when cmd.Name == "status" => new[] { ("bless", "one lethal hit is negated"), ("curse", "your bullets set victims ablaze"), ("high", "high from the plantation, as after a hold in it"), ("clear", "take every status away") },
             ChatArgKind.Choice when cmd.Name == "squad" => new[] { ("create", "start a squad; the name is optional (up to 16 characters)"), ("join", "join your team's squad by name or number from list (up to 4 players)"), ("leave", "leave your squad"), ("list", "your team's squads and who is in them") },
-            ChatArgKind.Choice when cmd.Name == "restart"=> new[] { ("ffa", "free-for-all, everyone alone"), ("tdm", "team deathmatch, two teams") },
+            ChatArgKind.Choice when cmd.Name == "restart"=> new[] { ("ffa", "free-for-all, everyone alone"), ("tdm", "team deathmatch, two teams"), ("ow", "open world: no time limit, free-for-all, squads of any size that cannot hurt each other") },
             ChatArgKind.Choice when cmd.Name == "event" && argIndex == 0 => new[]
             {
                 ("bigfoot", "start the Bigfoot event: it spawns, hunts the players and drops its head when it falls"),
@@ -156,6 +164,10 @@ public static class ChatCommands
                 ("cancel", "remove the running event with no reward (with current; the Holy Mass cannot be cancelled)"),
             },
             ChatArgKind.Choice when cmd.Name == "scud" => new[] { ("spawn", "a Scud truck stands in front of you"), ("reload", "the truck you ride (or the nearest within 40 m) is loaded at once, when its rack is down"), ("blast", "TEST: a Scud blast 200 m ahead of you, credited to you"), ("state", "say the launcher's state of the truck") },
+            ChatArgKind.Choice when cmd.Name == "houses" => new[] { ("restore", "every hollow house whole, as at the round's start") },
+            ChatArgKind.Choice when cmd.Name == "fences" => new[] { ("restore", "every fence whole, as at the round's start") },
+            ChatArgKind.Choice when cmd.Name == "weather" => new[] { ("storm", "a thunderstorm now: it darkens the sky, lightning strikes, and it lasts a normal storm's time"), ("clear", "clear skies now, the next storm after its normal wait") },
+            ChatArgKind.Choice when cmd.Name == "rubble" => new[] { ("fade", "the pieces sink away after a while"), ("stay", "the pieces stay as piles for the round") },
             ChatArgKind.Choice when cmd.Name == "church" => new[] { ("open", "swing the doors open"), ("close", "shut the doors (nobody is crushed: a body in the doorway is moved to the nearer side)") },
             ChatArgKind.Choice when cmd.Name == "rozhlas" => new[] { ("hijack", "the announcement cuts and the mic stays live for 3 minutes (only while a detour broadcast is on air)"), ("take", "TEST: hold the set yourself (stands in for holding E at the dictation table; only while hijacked)"), ("release", "TEST: let the set holder go"), ("goto", "TEST: stand at the dictation table (where E takes the set during a hijack)"), ("feedtest", "TEST: push a few seconds of test voice and a shot through the live feed (ffmpeg voice chain, 2 s delay) to every megaphone"), ("combattest", "TEST: push a shot, a blast and a death sound through the live feed, wherever you stand") },
             ChatArgKind.IntOrChoice when cmd.Name == "night" => new[] { ("reset", "back to the shipped night") },

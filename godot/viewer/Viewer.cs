@@ -1,10 +1,15 @@
+using Drycastle.MapLoader.Waters;
+using Drycastle.Viewer.Editor;
+using Drycastle.Viewer.Edits;
+using Drycastle.Viewer.StreetView;
+using Godot;
 using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
-using Godot;
-using Drycastle.MapLoader;
+
+namespace Drycastle.Viewer;
 
 /// <summary>
 /// Map viewer root. Loads the map, adds light and sky, spawns the player.
@@ -13,7 +18,7 @@ using Drycastle.MapLoader;
 /// --state PATH, --edit-smoke --edit-smoke-plan FILE, --patches-smoke --patches-smoke-plan FILE,
 /// --editor (editor mode, implies --watch; F2 toggles walk/editor), --editor-smoke --editor-smoke-plan FILE,
 /// --panel-smoke --panel-smoke-plan FILE (Fence panel), --objects-smoke --objects-smoke-plan FILE (objects, gizmo, undo), --shape-editor-smoke --shape-editor-smoke-plan FILE (Ground patches and Zones tools),
-/// --editor-shot PNG [--select P-0001,P-0002] [--shot-at P-0001] [--shot-edits FILE] [--shot-collapse Group,Fence] [--shot-gate N] [--shot-tool Select|Group|Fence|Ground|Objects|Zones|View] [--shot-patch GP-0001 | --shot-zone Z-0001 | --shot-draft "x,y;..." [--shot-zones --shot-kind K | --shot-type T]]
+/// --editor-shot PNG [--select P-0001,P-0002] [--shot-at P-0001] [--shot-edits FILE] [--shot-collapse Group,Fence] [--shot-gate N] [--shot-tool Select|Group|Fence|Ground|Objects|Zones|View|Sketch|Photo] [--shot-opening w3] [--shot-size 1280x720] [--shot-patch GP-0001 | --shot-zone Z-0001 | --shot-draft "x,y;..." [--shot-zones --shot-kind K | --shot-type T]]
 /// [--shot-object ID] [--shot-arm ASSET --shot-ghost x,y --shot-ghost-rot DEG] [--shot-filter TEXT] [--shot-open car,pot]
 /// (editor screenshot of the main window).
 /// Env: DRYCASTLE_MAP, DRYCASTLE_ASSETS, DRYCASTLE_UV (the uv executable).
@@ -160,7 +165,7 @@ public partial class Viewer : Node3D
         if (string.IsNullOrEmpty(_map.WaterJson)) return;
         try
         {
-            WaterSurfaces.Attach(this, Drycastle.ShooterCore.Water.Parse(_map.WaterJson));
+            WaterSurfaces.Attach(this, Drycastle.ShooterCore.Waters.Water.Parse(_map.WaterJson));
         }
         catch (Exception e)
         {

@@ -100,6 +100,22 @@ _Avoid_: light (alone), bulb
 A Slovak road sign (dopravná značka) placed by hand as an object (category `sign`): Stop, Daj prednosť v jazde (give way), Hlavná cesta (main road); a galvanised pole with a metal plate. Decoration only: no traffic or AI effect. The pole is solid (a thin box, like a utility pole's column); the plate is not solid but shootable: a round that passes within `hit_radius_m` (environment.json `sign_plate`) of its centre (the asset's `plates` point) bends it for every player, it hangs tilted for `respawn_seconds` (120) and is whole again, and a new round straightens them all. The server owns the state (`BreakableSigns`, machine `Sign.Plate`). Visual only. ADR 0039.
 _Avoid_: traffic sign, sign (alone: the welcome sign and the church paintings are not Road signs)
 
+**Fence section**:
+One straight stretch of a fence between two points, an entry of `fences.json` (a parcel's or property group's boundary cut into stretches of at most 4 m). Its index in that file is its id everywhere: the wire, the broken mask, the pieces' texture coordinate, and the grid id of a Fence wall (`fence_00042`). It is a Thin fence or a Fence wall by its type. docs/fence-destruction.md.
+_Avoid_: fence panel, fence segment
+
+**Thin fence**:
+A Fence section of type picket or wire, or with no type (a plain board fence). It breaks by Pieces: a round takes every piece it flies through, a blast every piece near it, a vehicle driven into it the pieces in its way. A broken piece falls over on every client (it lies, then fades or stays as the house rubble mode says); the posts never break. In the village thin fences are not solid (players, rounds and vehicles pass them); where the map makes them solid, a broken piece stops blocking. A new round makes it whole. The server owns the hit points (`FenceState`).
+_Avoid_: light fence, soft fence
+
+**Piece**:
+One strip of a Thin fence along its length, with its own hit points (fence_destruction.json `kinds`): a picket is one board (0.125 m), wire 0.5 m, a plain fence 0.25 m; at most 64 a Fence section.
+_Avoid_: board (except for a picket), segment, chunk
+
+**Fence wall**:
+A Fence section of brick, stone or concrete. It is a voxel grid of house destruction (house_voxels.bin, materials brick, stone, concrete): blasts and rams carve it like a Hollow house's walls, parts with nothing under them fall as debris, and rounds do nothing to it. A new round makes it whole.
+_Avoid_: masonry fence, wall (alone: a house's wall)
+
 **Respawn**:
 The player's own action (pause menu, or "Apply now" in the Loadouts screen, both with a confirm): the player dies at once and comes back after the normal respawn delay with the active loadout, or the one named. It is a suicide like a fall: a death, the killfeed names only the victim ("Respawn"), a Corpse, the Streak counter resets. No cooldown and no combat lockout (a victim can deny the kill; accepted). Refused while dead, outside a running round, or held by the demon or the Bigfoot.
 _Avoid_: redeploy (the wire name only), suicide
@@ -308,7 +324,7 @@ The card a hunter sees after killing a wild animal with a sniper rifle: the anim
 _Avoid_: kill cam, x-ray
 
 **Hit shape**:
-What a weapon is tested against (a bullet, a blast, a knife); what contact is tested against is the Body shape (ADR 0028). A player's is the capsule of the movement, radius 0.35 m, and a head sphere of 0.25 m at the top (the head is a headshot only while the player is not Head-guarded); a citizen, gang member, worker and the demon follow the same capsule, scaled as they are. The Bigfoot and the Raid van keep the wider capsule (0.56 m before scaling) their data was fitted to. A vehicle's is its upright box, or for the Utility helicopter its three boxes (cabin, tail boom, fin) turned by its pitch and roll as well as its yaw, so a shot that passes under the tail or beside the boom misses. On a wild animal or a Pet it is the animal's outline in the pose a client draws it in, as a grid of 5 cm cells on its side plane, each covered cell with the animal's half width there and whether it is head. A bullet hits only where it crosses a covered cell, so a shot over the back, between the legs or under the neck misses. Baked from the species' model and its clips for every species of `animals.json` (`scripts/make_animal_shapes.py`, `animal_shapes.json`; the paid packs' species in the private asset folder): one shape for standing, one for walking and one for running (everything the clip covers, since the server does not know the stride a client shows), and for eating one every 0.2 s of the clip, picked by how long the animal has eaten less the shooter's delay (the head goes down and comes up). The head cells are for the Hit diagram only: an animal has no headshot damage. A look of a species (a variant) with no shape, and an animal that lies or flies, are tested against the body box of `animals.json` (`hit_box`, its centre `hit_box_ahead` of the position). A blast or a knife measures to the bounding box of the outline in that pose, or to that box when there is no outline.
+What a weapon is tested against (a bullet, a blast, a knife); what contact is tested against is the Body shape (ADR 0028). A player's is the capsule of the movement, radius 0.35 m, and a head sphere of 0.25 m at the top (the head is a headshot only while the player is not Head-guarded); a citizen, gang member, worker and the demon follow the same capsule, scaled as they are. The Bigfoot and the Raid van keep the wider capsule (0.56 m before scaling) their data was fitted to. A vehicle's is its upright box, or for the Utility helicopter its three boxes (cabin, tail boom, fin) turned by its pitch and roll as well as its yaw, so a shot that passes under the tail or beside the boom misses. On a wild animal or a Pet it is the animal's outline in the pose a client draws it in, as a grid of 5 cm cells on its side plane, each covered cell with the animal's half width there and whether it is head. A bullet hits only where it crosses a covered cell, so a shot over the back, between the legs or under the neck misses. Baked from the species' model and its clips for every species of `animals.json` (`scripts/art/make_animal_shapes.py`, `animal_shapes.json`; the paid packs' species in the private asset folder): one shape for standing, one for walking and one for running (everything the clip covers, since the server does not know the stride a client shows), and for eating one every 0.2 s of the clip, picked by how long the animal has eaten less the shooter's delay (the head goes down and comes up). The head cells are for the Hit diagram only: an animal has no headshot damage. A look of a species (a variant) with no shape, and an animal that lies or flies, are tested against the body box of `animals.json` (`hit_box`, its centre `hit_box_ahead` of the position). A blast or a knife measures to the bounding box of the outline in that pose, or to that box when there is no outline.
 _Avoid_: hitbox (the plain box), mask
 
 **Body shape**:
@@ -342,6 +358,14 @@ _Avoid_: time of day (alone), game time
 **Night factor**:
 A value from the day clock that drives street lamp light, headlight and window glow.
 _Avoid_: darkness, night mode
+
+**Weather**:
+The sky's state, owned by the server (`WeatherMachine`, #230): clear or a Thunderstorm, changing by itself on the `storm` numbers of `environment.json`, and for an admin with `/weather storm` or `/weather clear`. Everyone gets the phase when it changes and at join (`WeatherState`). Nothing else changes with it yet (no rain, wind or damage).
+_Avoid_: climate, season
+
+**Thunderstorm**:
+The Weather's one bad phase. Clear sky lasts a random `every_minutes` (20 to 40), then a storm a random `lasting_minutes` (4 to 7). While it lasts, a lightning strike comes every `strike_seconds` (5 to 18) at a random bearing and a distance of `strike_distance_m` (150 to 1500) from the player, and is told to everyone (`Lightning`): the client flashes the sky and plays the thunder after distance / 343 s, quieter the farther it was. Nothing is hit. The client's sky darkens over `fade_seconds` (sun and moon dim, grey sky, more fog) and clears the same way; rain falls round the camera and its loop plays (quieter and muffled indoors), the thunder is a close crack under 400 m and a rumble beyond. It is what makes Thundernite active (`MineralWorld.Storm`), and the Thundernite crystal is there only while it lasts, holding its small cloud and rain up (`ThundernitFx.CloudForce`, `Present`); outside a storm it is not drawn.
+_Avoid_: rain, lightning storm
 
 **Aircraft**:
 A killstreak's flying entity that circles the map at a set altitude and radius: the attack helicopter, the helicopter helper, the AC-130 gunship and the UAV. Nobody boards or flies it; its owner only works its guns (the UAV has none). It is replicated as one world entity type. It has hit points (600 for the helicopter, 1500 for the gunship, 200 for the UAV) and can be shot down by flak, the Lock-on launcher and any other anti-aircraft (ADR 0005, ADR 0031): its streak then ends and the owner is released from the gun. The utility helicopter is not an aircraft: it is a vehicle, but the Lock-on launcher locks it like one while it is flown (ADR 0031).
@@ -428,7 +452,7 @@ The world entity a Scud truck launches. Its whole flight is planned at the launc
 _Avoid_: rocket (the bazooka's), attack missile (that is the killstreak), Aircraft
 
 **Scud blast**:
-What a Scud missile's impact does (`NetServer.ScudBlast`, numbers in `scud.json`). Everyone within 60 m dies, in a vehicle or not and spawn protected or not; to 150 m the damage falls off from 90 to 10, with walls and covered seats as for any blast. A blast shelter (a Bunker room, the church) protects exactly as it does from other blasts. Vehicles whose hull is within 60 m are destroyed, those to 150 m lose hit points; every glass pane to 250 m shatters. It raises the biggest Blast wave and Dust cloud there is (90 m), shakes every camera on the map in proportion to its distance when the wave reaches it, and leaves a scorch. Kills are ordinary kills of the player who placed the Lock point; friendly fire follows the match mode.
+What a Scud missile's impact does (`ScudBlastServer.Blast`, numbers in `scud.json`). Everyone within 60 m dies, in a vehicle or not and spawn protected or not; to 150 m the damage falls off from 90 to 10, with walls and covered seats as for any blast. A blast shelter (a Bunker room, the church) protects exactly as it does from other blasts. Vehicles whose hull is within 60 m are destroyed, those to 150 m lose hit points; every glass pane to 250 m shatters. It raises the biggest Blast wave and Dust cloud there is (90 m), shakes every camera on the map in proportion to its distance when the wave reaches it, and leaves a scorch. Kills are ordinary kills of the player who placed the Lock point; friendly fire follows the match mode.
 _Avoid_: nuke, MOAB (that kills everyone and ignores shelters)
 
 **Sentry turret**:
@@ -488,6 +512,34 @@ A hand-written description of one real building's geometry beyond its OSM footpr
 **Opening**:
 A window, door or garage door in a wall of a building with a detail: a real hole in the wall with recessed reveals, located by footprint edge, distance along it, size and sill height. Each carries a confidence (low/medium/high) for how well the photos pin it down.
 
+**Hollow house**:
+A house whose building detail says `interior: true` (ADR 0040, `buildings/interior.py`): walls 0.3 m thick inward of the footprint, a floor at the sill of its lowest door, a ceiling one storey above (at most 3.0 m), and collision that is this shell. Its windows, doors and garage doors that fit under the ceiling go through the wall; the doors and garage doors have leaves players open and close (ADR 0044). Listed in `interiors.json` with its room (one shelter volume) and doorways. Every other house is a solid block. Its floor plan gives it partitions and room types; furniture is not built yet.
+_Avoid_: enterable house, interior house
+
+**Floor plan**:
+The generated division of a hollow house (ADR 0041, `buildings/floorplan.py`): a hall, the rooms of its programme, the partitions between them and the links that join them, worked out from the footprint, the openings and a seed (the building's id). Never drawn by hand and never stored outside `interiors.json`.
+_Avoid_: layout, room layout
+
+**Programme**:
+The rooms a hollow house is to have, by room type, with the size each should get, listed from the front door inward (ADR 0042, `programme` in `floorplan.rs`). It comes before the walls: the floor plan is cut to fit it.
+
+**Room type**:
+What a room of a floor plan is for: hall, living, kitchen, living_kitchen, dining, bedroom, bathroom, storage, study or garage. It is the `type` of the room in `interiors.json`; furniture is chosen by it.
+_Avoid_: room kind (`kind` is only hall or room)
+
+**Openness**:
+The number 0..1, from a hollow house's seed, that picks its floor plan's style: closed (a corridor, living room and kitchen apart), mixed (a shorter hall, an archway between them) or open (one space to live and cook in, a vestibule at most).
+
+**Hall**:
+A room of a floor plan that is only a way to others: the strip from the front door inward (the stem), with a corridor along the house at its end in a deep house (the spine), and any corridor carried further in to rooms nothing else reaches. A small open house has none.
+_Avoid_: hallway, corridor (the spine is one part of it)
+
+**Partition**:
+A wall between two rooms of a floor plan: 0.1 m thick, floor to ceiling, in the visual and the collision mesh. The walls on the footprint are walls, not partitions.
+
+**Link**:
+The way into a room of a floor plan, through a partition: a door (no leaf), an archway, or open (no partition there). Links form a tree: one way into every room; only living room, kitchen and dining room open into each other.
+
 **Window pane**:
 The glass of a window opening, exported as its own node `window_<building>_<id>` and listed in `windows.json` (position, size, facade, `breakable`), so the game can make it transparent or breakable. In the shooter it is a glass pane. Doors and garage doors are part of the building and have no pane node.
 
@@ -524,12 +576,16 @@ The earth embankment north of the village, with a gravel track on top and thick 
 _Avoid_: levee, flood wall (that is the concrete wall)
 
 **Ladder**:
-How a player moves between the floors of a bunker, or up to the deck of a Hunter outpost: they get on with the interact key, climb with forward and back, and step off at either end onto the open side of the ladder, away from the wall. They cannot fire on it.
+How a player moves between the floors of a bunker, up to the deck of a Hunter outpost, or up the Radio tower: they get on with the interact key, climb with forward and back, and step off at either end onto the open side of the ladder, away from the wall. They cannot fire on it.
 _Avoid_: stairs, climbing (that is the verb)
 
 **Hunter outpost**:
 A guard tower (`SM_Bld_GuardTower_01`) placed by hand on the hunting grounds, a vantage over the wilds. Its ladder, on the tower's own side, is climbed like a bunker's and leads to the deck. Every placed tower has one (`object_ladders.json`, laid out in the object's frame); nothing else is attached to it.
 _Avoid_: base, camp
+
+**Radio tower**:
+The 36 m lattice mast on an equipment cabin (`prim:radio_tower`, #99), placed by hand (the one on parcel P-0510 holds Thundernite). One ladder (`object_ladders.json`, every placed tower has it) climbs the cabin's south side (the model's -y) and the tower beside it, up through a hatch of the top deck. The cabin, the 4 x 6 m deck and the railing round it are solid (`solids` of the manifest entry); the lattice and the antennas are not. A hatch at the ladder's head is the only way up; the deck is the vantage and the place of the Thundernite node.
+_Avoid_: antenna, cell tower
 
 **Shelter**:
 What a bunker's room, or the church, gives the players in it: a blast outside the room does not hurt them, and a blast inside it hurts nobody outside. The MOAB is not stopped.
@@ -563,8 +619,12 @@ _Avoid_: game mode, playlist
 One of the two sides (A and B) of a team deathmatch round. A joining player goes to the smaller team, and at each round start the teams are evened out to differ by at most one. Teammates do not hurt each other unless `friendly_fire` is on. The same goes for a vehicle with a teammate in any seat (an empty one, or one only the shooter sits in, can be hurt; crashes and water are never blocked) (#338). A team's score is the sum of its members' kills (team kills and suicides excluded); the team that reaches `team_score_goal`, or leads when time runs out, wins. Sandbox players belong to no team. An admin can regroup from the Pause menu's Teams screen (#312): drag a player card onto a team's table (or A, B, U on the keyboard), or use the quick actions (bots to a team, shuffle, balance). A player moved to a team respawns on the new side, leaves any vehicle, loses their turrets, earned killstreaks and streak progress, keeps their kills and deaths, and the earned team score stays with the old team. A player dropped on the **Unassigned** table is out of the round: down, no death on the record, not spawned (also not at round starts), not balanced or shuffled, until an admin puts them on a team. A mode change puts everyone on a team again. Round-start balance moves bots before humans, then the newest.
 _Avoid_: clan, faction
 
+**Open world**:
+The third game mode (`match.json` `"mode": "ow"`, `/restart ow`), beside free-for-all and team deathmatch: free-for-all with no time limit and no score goal (the round runs until an admin's restart), and Squads open to every player, of any size, whose members are friends (no friendly fire, no score for hitting one, blue on the maps, name tags). Nobody has a Team.
+_Avoid_: sandbox (that is a player state), survival
+
 **Squad**:
-A small opt-in group inside one Team in team deathmatch (#379, #288): up to 4 human players, with a name, no leader. Nobody is put in one: from the Pause menu's Squads screen (or `/squad create [name]`, `join <name|number>`, `leave`, `list`) a player creates a squad with a typed name (trimmed, up to 16 characters; empty: "<player>'s squad") or joins one of their own team's squads (a full one refuses). A player is in one squad at a time: creating or joining leaves the old one, and a squad with no member disappears. Bots are never in a squad. A squad is only a tag: friend logic (`AreFriends`), scoring and team colours do not look at it. A team change (an admin's move, the round-start balance), a mode change and leaving the match take a player out of their squad. Squad mates are blue discs with their names on the minimap and tactical map (the other teammates stay green), their through-wall name tags gain the squad's name, and the scoreboard groups a team's rows by squad.
+A small opt-in group inside one Team in team deathmatch (#379, #288), or, in Open world, among all players with no size limit and friendly fire off between its members: up to 4 human players, with a name, no leader. Nobody is put in one: from the Pause menu's Squads screen (or `/squad create [name]`, `join <name|number>`, `leave`, `list`) a player creates a squad with a typed name (trimmed, up to 16 characters; empty: "<player>'s squad") or joins one of their own team's squads (a full one refuses). A player is in one squad at a time: creating or joining leaves the old one, and a squad with no member disappears. Bots are never in a squad. A squad is only a tag: friend logic (`AreFriends`), scoring and team colours do not look at it. A team change (an admin's move, the round-start balance), a mode change and leaving the match take a player out of their squad. Squad mates are blue discs with their names on the minimap and tactical map (the other teammates stay green), their through-wall name tags gain the squad's name, and the scoreboard groups a team's rows by squad.
 _Avoid_: party, group, clan, fireteam
 
 **Friend / enemy colours**:
@@ -611,7 +671,7 @@ A villager of the Holy Mass: leaves a house, walks the navigation mesh to the ch
 _Avoid_: NPC (alone), villager, pedestrian
 
 **Rozhlas**:
-The village loudspeaker broadcast: a song, the announcement, "OPAKUJEM" (I repeat), then the announcement again, all through the same bad-loudspeaker sound, heard across the village as one shared recording, not one per pole. Baked from clean recordings by `scripts/make_rozhlas.py`; on the air at a clock-derived moment, so every client hears the same thing. Louder and clearer the closer the player is to the nearest megaphone pole, quieter and duller the further; poles next to each other do not add up. An **Event announcement** also starts it, and so does an admin's `/event rozhlas`.
+The village loudspeaker broadcast: a song, the announcement, "OPAKUJEM" (I repeat), then the announcement again, all through the same bad-loudspeaker sound, heard across the village as one shared recording, not one per pole. Baked from clean recordings by `scripts/sounds/make_rozhlas.py`; on the air at a clock-derived moment, so every client hears the same thing. Louder and clearer the closer the player is to the nearest megaphone pole, quieter and duller the further; poles next to each other do not add up. An **Event announcement** also starts it, and so does an admin's `/event rozhlas`.
 _Avoid_: PA system, radio, announcer
 
 **Detour**:
@@ -655,7 +715,7 @@ A short, time-limited happening in the village with a challenge and a reward, su
 _Avoid_: quest, mission, mode (a match mode is another thing), wave
 
 **Scud event**:
-The Event started with `/event scud` (`ScudEventRun`, `NetServer.ScudEvent.cs`, docs/events/scud.md): a Scud truck is hidden at a baked point of a `scud` zone (or, on a map with none, on open ground away from the players), a loaded Rocket cart is put beside each Bunker, and the Intel board says "Top secret weapon located" with a **Search area**. It is **won** by the first human player to board the truck: XP to them, the board entry and the circle withdrawn, the slot free; the truck then stays as an ordinary vehicle, and the carts (replaced at their bunkers 10 minutes after one is emptied or destroyed) stay with it, until it is destroyed. Nobody boards it within 20 minutes, or it is destroyed unfound, or a round ends: truck and carts are removed and nothing is paid. Nothing shows the truck on a map until it is found.
+The Event started with `/event scud` (`ScudEventRun`, `Net/Server/Scuds/ScudEventServer.cs`, docs/events/scud.md): a Scud truck is hidden at a baked point of a `scud` zone (or, on a map with none, on open ground away from the players), a loaded Rocket cart is put beside each Bunker, and the Intel board says "Top secret weapon located" with a **Search area**. It is **won** by the first human player to board the truck: XP to them, the board entry and the circle withdrawn, the slot free; the truck then stays as an ordinary vehicle, and the carts (replaced at their bunkers 10 minutes after one is emptied or destroyed) stay with it, until it is destroyed. Nobody boards it within 20 minutes, or it is destroyed unfound, or a round ends: truck and carts are removed and nothing is paid. Nothing shows the truck on a map until it is found.
 _Avoid_: Scud mission, Scud hunt
 
 **Search area**:
@@ -766,7 +826,7 @@ One of the 28 stones of the Mineral Log (crystals.md): 8 real-life ones and 20 f
 _Avoid_: gem, ore, crystal (that is the model in the world)
 
 **Mineral node**:
-A crystal in the world that holds one Mineral (#401). It never goes away or hides. Whether it can be taken now is its mineral's own rule (`MineralActivity`: Thundernite only in a storm, Pheonixite once a phoenix drops it; no rule: always). While active any number of players can take it. The player holds the interact key at it (`MineralRules.HoldSeconds`). The one node so far is a test node beside the first spawn; the places are #389 to #397. A dynamic node is the pickup of a Mineral a creature left (a dead Phoenix's pheonixite): active at once, any player who has not found it can take it, a pickup does not use it up: it lies `DropLifetimeSeconds` (60) after it appears and then burns away in a puff of fire (client), or goes when the round ends (never reserved for the killer).
+A crystal in the world that holds one Mineral (#401). It never goes away or hides. Whether it can be taken now is its mineral's own rule (`MineralActivity`: Thundernite only in a storm, Pheonixite once a phoenix drops it; Holystone for 60 min (`holystone_seconds`) from a Holy Mass completed with no pastor killed, cut short when the round ends or the next Mass gathers, `HolyMassEvent.Peaceful`; no rule: always). While active any number of players can take it. The player holds the interact key at it (`MineralRules.HoldSeconds`). A static node is set in `edits.json` (`mineral_nodes`: mineral, position, optional height), baked into `mineral_nodes.json` and built by the server at start (docs/pipeline.md); the places are #389 to #397. A dynamic node is the pickup of a Mineral a creature or an event left (a dead Phoenix's pheonixite; senin where a hay bale the harvester made burnt to ash, `HarvesterConfig.SeninChance` 0.25, never a field's own bale): active at once, any player who has not found it can take it, a pickup does not use it up: it lies `DropLifetimeSeconds` (60) after it appears and then burns away in a puff of fire (client), or goes when the round ends (never reserved for the killer).
 _Avoid_: crystal spawn, pickup
 
 **Find**:

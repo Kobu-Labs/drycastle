@@ -1,17 +1,42 @@
 """Command-line interface for the map pipeline."""
 
 import argparse
+import importlib
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
-# Heavy modules (matplotlib, rasterio, trimesh, ...) are imported only by the command that needs
-# them, so that ``parcel-run`` starts fast. ``STAGE_NAMES`` must equal ``list(stages.STAGES)``
-# (checked in tests).
-STAGE_NAMES = ("fetch", "normalise", "ortho", "ortho-trees", "parcels", "rules", "terrain", "roads", "props", "detail", "export")
+
+def _stage(module: str) -> Callable[..., int]:
+    """The ``run`` of a stage module, imported when the stage starts: the heavy modules (matplotlib, rasterio,
+    trimesh, ...) stay unloaded for ``parcel-run`` and friends."""
+
+    def run(**options: object) -> int:
+        return importlib.import_module(f"drycastle_pipeline.{module}").run(**options)
+
+    return run
+
+
+# The pipeline stages, in execution order (``run-all`` runs them in this order): name -> module with ``run``.
+STAGE_MODULES = {
+    "fetch": "sources.fetch",
+    "normalise": "parcels.normalise",
+    "ortho": "sources.ortho",
+    "ortho-trees": "sources.ortho_trees",
+    "parcels": "parcels.build",
+    "rules": "buildings.derive",
+    "terrain": "terrain.terrain",
+    "roads": "roads.roads",
+    "props": "props.props",
+    "detail": "detail.detail",
+    "export": "export.export",
+}
+STAGES: dict[str, Callable[..., int]] = {name: _stage(module) for name, module in STAGE_MODULES.items()}
 RUN_ALL = "run-all"
 PREVIEW = "preview"  # not a map stage: renders PNGs from the work files
 PARCEL_RUN = "parcel-run"  # not a map stage: fences and trees of some parcels, as JSON
 PATCH_RUN = "patch-run"  # not a map stage: the meshes of some ground patches, as a GLB
+BUILDING_RUN = "building-run"  # not a map stage: the buildings of some parcels, as a GLB
+BUILDING_SERVE = "building-serve"  # the same as a long-lived worker (JSON lines on stdin and stdout)
 DEFAULT_EXAGGERATION = 3.0  # same as preview.DEFAULT_EXAGGERATION
 
 
@@ -28,7 +53,7 @@ def build_parser() -> argparse.ArgumentParser:
         prog="drycastle_pipeline",
         description="Generate the Drycastle base map from source data.",
     )
-    choices = [*STAGE_NAMES, RUN_ALL, PREVIEW, PARCEL_RUN, PATCH_RUN]
+    choices = [*STAGES, RUN_ALL, PREVIEW, PARCEL_RUN, PATCH_RUN, BUILDING_RUN, BUILDING_SERVE]
     parser.add_argument(
         "stage",
         choices=choices,
@@ -62,7 +87,7 @@ def build_parser() -> argparse.ArgumentParser:
         action="append",
         default=[],
         metavar="ID",
-        help="parcel-run: parcel to regenerate, e.g. P-0412 (repeatable)",
+        help="parcel-run, building-run: parcel to regenerate, e.g. P-0412 (repeatable)",
     )
     parser.add_argument(
         "--group",
@@ -70,6 +95,13 @@ def build_parser() -> argparse.ArgumentParser:
         default=[],
         metavar="ID",
         help="parcel-run: property group to regenerate, e.g. G-0001 (repeatable)",
+    )
+    parser.add_argument(
+        "--building",
+        action="append",
+        default=[],
+        metavar="ID",
+        help="building-run: building to regenerate, e.g. w378920327 (repeatable; its whole parcel is rebuilt)",
     )
     parser.add_argument(
         "--patch",
@@ -82,20 +114,20 @@ def build_parser() -> argparse.ArgumentParser:
         "--out",
         metavar="PATH",
         default=None,
-        help="parcel-run: write the JSON fragment here instead of stdout; "
+        help="parcel-run, building-run: write the JSON fragment here instead of stdout; "
         "export: write the map folder here instead of out/village/map",
     )
     parser.add_argument(
         "--work",
         metavar="DIR",
         default=None,
-        help="detail, export, parcel-run: read this work directory instead of data/village/work (experiments; detail also writes its files there)",
+        help="detail, export, parcel-run, building-run, building-serve: read this work directory instead of data/village/work (experiments; detail also writes its files there)",
     )
     parser.add_argument(
         "--glb",
         metavar="PATH",
         default=None,
-        help="parcel-run, patch-run: also write a GLB with the props nodes / patch_<ID> nodes "
+        help="parcel-run, patch-run, building-run: also write a GLB with the props nodes / patch_<ID> nodes / building nodes "
         "(chunk-file frame)",
     )
     return parser
@@ -104,7 +136,7 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if args.stage == PARCEL_RUN:
-        from drycastle_pipeline import parcel_run
+        from drycastle_pipeline.edits import parcel_run
 
         return parcel_run.run(
             parcels=args.parcel,
@@ -115,7 +147,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             work=args.work,
         )
     if args.stage == PATCH_RUN:
-        from drycastle_pipeline import patch_run
+        from drycastle_pipeline.edits import patch_run
 
         return patch_run.run(
             patches=args.patch,
@@ -124,8 +156,14 @@ def main(argv: Sequence[str] | None = None) -> int:
             glb=args.glb,
             work=args.work,
         )
-    from drycastle_pipeline.stages import STAGES
+    if args.stage == BUILDING_RUN:
+        from drycastle_pipeline.edits import building_run
 
+        return building_run.run(parcels=args.parcel, buildings=args.building, out=args.out, glb=args.glb, work=args.work)
+    if args.stage == BUILDING_SERVE:
+        from drycastle_pipeline.edits import building_run
+
+        return building_run.serve(work=args.work)
     if args.stage == RUN_ALL:
         timings: list[tuple[str, float]] = []
         for name, run in STAGES.items():
@@ -138,7 +176,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         print_timings(timings)
         return 0
     if args.stage == PREVIEW:
-        from drycastle_pipeline import preview
+        from drycastle_pipeline.preview import topdown as preview
 
         return preview.run(exaggeration=args.exaggeration)
     return STAGES[args.stage](

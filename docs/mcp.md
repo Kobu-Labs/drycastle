@@ -1,13 +1,20 @@
 # MCP server for parcel edits
 
-A small stdio MCP server (`pipeline/src/drycastle_pipeline/mcp_server.py`) that lets Claude Code edit parcels in
+A small stdio MCP server (`pipeline/src/drycastle_pipeline/edits/mcp/server.py`) that lets Claude Code edit parcels in
 plain language: fences, placed objects (trees among them: cars, slabs, pots, bushes, ...), property groups, ground patches (hand-drawn ground of one ground type) and zones (what an area means in play). It writes
 `pipeline/config/edits.json`, the same file the viewer's editor panel writes. It never talks to the viewer: a
 viewer started with `--editor --watch` notices the file change within about a second and regenerates just the
 affected parcels.
 
-It imports the pipeline's own schema and validator (`edits.py`, `assets.py`), so there is one validator for the
+It imports the pipeline's own schema and validator (`edits/schema.py`, `core/assets.py`), so there is one validator for the
 pipeline, the Godot editor, this server and the tests.
+
+Code layout (`pipeline/src/drycastle_pipeline/edits/mcp/`): `server.py` builds the server and registers the tool
+groups; one module per tool group (`assets`, `parcels`, `sketches`, `fences`, `objects`, `cables`, `groups`,
+`ground_patches`, `ground_types`, `zones`, `paths`), each with its tool methods and a `register(server, tools)` that
+holds the tool descriptions; `shapes.py` is what patches and zones share; `base.py`, `mapdata.py`, `settings.py` and
+`ids.py` are the plumbing; `tools.py` joins the groups into `ParcelEditTools`. The edits.json lock is
+`edits/store.py`.
 
 ## Register it in Claude Code
 
@@ -15,7 +22,7 @@ Nothing registers it for you. Pick one (replace `/path/to/drycastle` with your c
 
 ```sh
 # user-local, just for this checkout
-claude mcp add drycastle-edits-village -- uv run --directory /path/to/drycastle/pipeline python -m drycastle_pipeline.mcp_server
+claude mcp add drycastle-edits-village -- uv run --directory /path/to/drycastle/pipeline python -m drycastle_pipeline.edits.mcp
 ```
 
 or check a `.mcp.json` into your own working copy (project scope):
@@ -27,7 +34,7 @@ or check a `.mcp.json` into your own working copy (project scope):
       "command": "uv",
       "args": [
         "run", "--directory", "/path/to/drycastle/pipeline",
-        "python", "-m", "drycastle_pipeline.mcp_server"
+        "python", "-m", "drycastle_pipeline.edits.mcp"
       ]
     }
   }
@@ -38,7 +45,7 @@ Then `/mcp` in Claude Code should list `drycastle-edits-village` with 23 tools. 
 terminal (it waits for JSON-RPC on stdin, so it is only useful for debugging); the repo does not ship a
 `.mcp.json`.
 
-Options (`python -m drycastle_pipeline.mcp_server --help`):
+Options (`python -m drycastle_pipeline.edits.mcp --help`):
 
 | Option | Default | Meaning |
 | --- | --- | --- |
@@ -119,7 +126,7 @@ All inputs and outputs are JSON. Write tools return `summary`, `warnings` and th
 | `sketch_add_road` | `road?` (edge id `E-0130`, or OSM way `w84718108` for the whole way) or `near?` (`[x, y]`, or a sketch point id such as `A`: the nearest road within 30 m), `sketch?` | draws the road's centreline as a line: `{sketch, lines, road: {id, osm_id, highway, surface, width, name}, length_m}` |
 | `sketch_remove` | `target` (a mark id, or a sketch name with all its marks) | `{removed}` or `{removed_sketch, removed_marks}`; the viewer's undo brings it back |
 | `get_parcel` | `id` | kind, area, cadastral ref, polygon bounds and centroid, edges with lengths, front edge, buildings (footprint centroid and bounds), neighbours, group, current edits (its fence; `objects` are the placed objects standing in it, derived from their positions), effective fence (after group inheritance), rule defaults (fence probability, tree density for its kind) |
-| `set_fence` | `target` (parcel or group), `mode?`, `type?`, `column?`, `height_m?`, `thickness_m?`, `colour?`, `gaps?` | same semantics as the editor panel: `mode` auto / none / custom; the other keys are custom-only (given without a mode they imply custom; with auto / none they are rejected); given keys are merged into the existing entry; `type` is picket / wire / brick_red / brick_white / stone_wall / concrete (textured, each with its own columns); `column` swaps the columns (none / wood_post / metal_post / brick_red / brick_white / stone / concrete); `colour` is a tint (the paint of picket, wire and concrete); `gaps` are `{"at": [x, y] or "front", "width_m"}` gates |
+| `set_fence` | `target` (parcel or group), `mode?`, `type?`, `column?`, `height_m?`, `thickness_m?`, `colour?`, `house_colour?`, `sides?`, `gaps?` | same semantics as the editor panel: `mode` auto / none / custom; the other keys are custom-only (given without a mode they imply custom; with auto / none they are rejected); given keys are merged into the existing entry; `type` is picket / wire / brick_red / brick_white / stone_wall / concrete (textured, each with its own columns); `column` swaps the columns (none / wood_post / metal_post / brick_red / brick_white / stone / concrete); `colour` is a tint (the paint of picket, wire and concrete); `house_colour` true paints brick_red / brick_white / concrete in the wall colour of the parcel's house (else the group's); `sides` is `[{"at": [x, y], "mode"?: "none", type?, column?, height_m?, thickness_m?, colour?, house_colour?}]`: the side (between two corners) nearest `at` gets its own look or no fence; `gaps` are `{"at": [x, y] or "front", "width_m"}` gates |
 | `reset_fence` | `target` | removes the fence entry (rules again) |
 | `set_parcel_ground_type` | `parcel`, `type` (a ground type; null removes) | the ground of one parcel looks like that ground type (`parcels.<ID>.ground_type`: its terrain colours and detail recipe instead of the yard of its kind; no recipe = no detail); kind, layout and fence unchanged; not a water type; a type in use cannot be deleted; needs the next `make map-update` |
 | `set_parcel_outline` | `parcel`, `sketch_line?` (an open sketch line id) or `points?` (`[[x, y], ...]` absolute S-JTSK m) | replaces the outline of one parcel (`parcels.<ID>.outline`). `sketch_line`: the stretch of the current boundary between the two points nearest the line's ends is replaced by the line, the larger part is kept (the line's ends are moved onto the boundary). `points`: the full new outline. Refused when the polygon is not simple or a building of the parcel would be outside; an unedited neighbour it overlaps is cut back (listed in `trimmed`), the land given up becomes ground; needs `make parcels`, then `make map-update` |
@@ -216,7 +223,7 @@ drawing free-form fence polylines, and inserting or removing patch or zone corne
 
 ## Tests
 
-`cd pipeline && uv run pytest tests/test_mcp_server.py` runs every tool on the synthetic workspace (no real
+`cd pipeline && uv run pytest tests/edits/mcp/test_mcp_server.py` runs every tool on the synthetic workspace (no real
 data), checks the canonical bytes (`dump_text(load_edits(file)) == file`), anchors against a parcel next to a road,
 warnings, the selection through a fake `editor-state.json`, the sketch tools through `sketch.json`, two writer threads on one file, and a session through the
 MCP SDK's in-memory client.

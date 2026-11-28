@@ -1,11 +1,11 @@
 {
-  "id": "fa1f1aa80888",
-  "plain_sha256": "fa1f1aa8088829bcccb36412f68e0a73618c735815a89616c5716266100069f3",
+  "id": "7ad44f9b74ff",
+  "plain_sha256": "7ad44f9b74ffc06796b061181662e1d715546740faa89f91852a780248dae6f5",
   "iterations": 600000,
   "file": {
-    "name": "assets-private-fa1f1aa80888.zip.enc",
-    "url": "http://159.195.244.164:27080/assets-private-fa1f1aa80888.zip.enc",
-    "sha256": "ce8566bbf34a7f4717af00d98b8c2e3df369ab6cb7682a9ebaefc85f142140ce",
-    "size": 288181984
+    "name": "assets-private-7ad44f9b74ff.zip.enc",
+    "url": "http://159.195.244.164:27080/assets-private-7ad44f9b74ff.zip.enc",
+    "sha256": "adae8b32ad96cb476bb9225165ad73304134d0a4414bdd51a4387567655f80f9",
+    "size": 294446096
   }
 }

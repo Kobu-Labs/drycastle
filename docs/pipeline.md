@@ -2,6 +2,29 @@
 
 Details for the map pipeline (`pipeline/`). Setup and the make targets are in the [README](../README.md).
 
+## Code layout
+
+`pipeline/src/drycastle_pipeline/` (tests mirror it in `pipeline/tests/<package>/`). The package `__init__.py` files are
+empty on purpose: some modules import each other lazily inside functions, and an eager `__init__` would turn that into cycles.
+`cli.py` lists the stages (`STAGE_MODULES`: name -> module with `run`).
+
+| Package | Holds |
+|---|---|
+| `core/` | config, rules.yaml loader, bounding-box maths (`geo`), local frame, polite HTTP, disk cache, asset manifest, textures, `Mesh`, colour and geometry helpers |
+| `sources/` | the download stages: `fetch`, `ortho`, `ortho_trees` |
+| `photos/` | street-level photos (Street View, Mapillary), the live Street View follower, and the photo-to-building tools |
+| `parcels/` | `normalise`, the parcel registry, the parcels stage (`build`), hand-edited outlines |
+| `ground/` | ground attributes and areas, hand-drawn ground patches and their meshes |
+| `terrain/` | the height grid, natural water beds, water bodies |
+| `roads/` | the roads stage and street lamps |
+| `buildings/` | the rules stage (`derive`), footprints, building meshes, wall openings; `buildings/landmarks/` the hand-modelled landmarks (flats, garage, office, church interior, bunker, ...) |
+| `props/` | fences, trees, ground objects, spawns (the props stage) and their meshes |
+| `detail/` | ground detail: patches, clutter, crops, meadow, dike, the Rust engine bridge |
+| `kits/` | generated structures built from parts: utility poles, connectors, flood wall, graves, `prim:*` primitives |
+| `export/` | scene assembly per chunk and the export stage |
+| `preview/` | pictures of the map, poles, flood wall, graves, fences and ground detail |
+| `edits/` | `edits.json` schema and lock, zones, sketch file, `parcel-run`/`patch-run`/`building-run`/`building-serve`, dishes, house connections; `edits/mcp/` the MCP server (see [mcp.md](mcp.md)) |
+
 ## Configuring the map and fetching data
 
 The map is the village inside an outline. Set it in a local, gitignored file:
@@ -35,7 +58,7 @@ One map is built: the village inside its outline (`polygon`, see below). Its pat
 | export, previews | `out/village/map/`, `out/village/preview/` |
 
 `make map-update` re-runs only `props`, `detail` and `export` (after `edits.json` changed: placed objects, zones, fences; ground patches and parcel outlines also need `make parcels` first). It needs one full `make map` first, does not fetch, run the orthophoto stages or rebuild terrain/roads, and plants the trees again from the cached `ortho/trees.json`. Same output folder as `make map`. Only zones changed: `make export` is enough.
-| `map_version` | `<MAP_VERSION_BASE>-village` (`export.py`) |
+| `map_version` | `<MAP_VERSION_BASE>-village` (`export/export.py`) |
 
 The committed registry `registry/parcels.registry.json` is the one
 source of IDs. Fetching is polite: Overpass in one request (a box over about 1.5 km a side in pieces of that size, each cached in
@@ -70,7 +93,7 @@ measured in Godot yet; terrain (4 m grid, 7.7k triangles per chunk) is now the b
 
 Only a property is a parcel: a cadastral parcel that holds a building (kind `building_plot`), or one that is in a property
 group (`config/edits.json`) with a parcel that does (kind `garden`). The land of every other cadastral parcel (fields,
-forest, water, the land the roads lie on, gardens of no property) is not kept as parcels. The parcels stage (`ground.py`,
+forest, water, the land the roads lie on, gardens of no property) is not kept as parcels. The parcels stage (`ground/areas.py`,
 `ground` in `rules.yaml`) cuts it into **ground areas** by type instead, written to `parcels.json` under `ground` in the
 shape of a parcel (`id` `A-0001`..., `kind` = the type, polygon, area, anchor, chunk):
 
@@ -102,7 +125,7 @@ any other. Today P-0073 (the dike strip, with a hut) and P-0754 (a 13 ha field w
 ### Ground attributes (ADR 0015, 0022)
 
 A ground type ticks the attributes it carries, under `attributes` of its entry. The attributes are a fixed catalog in
-code (`ground_attributes.py`, mirrored in `godot/viewer/GroundTypeEdits.cs`); the editor groups them by relation:
+code (`ground/attributes.py`, mirrored in `godot/viewer/Edits/GroundTypeEdits.cs`); the editor groups them by relation:
 
 | Group | Attribute | Value |
 |---|---|---|
@@ -229,7 +252,7 @@ that no type has is drawn.
   for the OSM sources and `drawn_ground`, scene for the terrain colours, detail for the recipe and its `detail`
   settings, export for `water`). A patch names a type that no longer exists: the validator refuses the file, so a type
   cannot be deleted while a patch is of it (the MCP tool names the patches).
-* **Validation** (`edits.py`, mirrored by the editor): names are lower_snake (`^[a-z][a-z0-9_]{0,23}$`); `attributes`
+* **Validation** (`edits/schema.py`, mirrored by the editor): names are lower_snake (`^[a-z][a-z0-9_]{0,23}$`); `attributes`
   holds only catalog keys: `colours` 1 to 6 `#rrggbb`; `recipe` one of `field`, `forest`, `village`, `dike`; `detail` an
   object whose top-level keys exist in the shipped `detail.<recipe>` section (the recipe is the entry's own or the rules
   type's, one is needed); `water` `true`; `null` only to
@@ -298,6 +321,38 @@ and the small random choices are drawn from a generator seeded with sha256 of
 `<parcel id>:<building id>`, so reruns give identical output. The override file format (by parcel
 ID or OSM id, any building field) is documented at the top of `overrides.yaml`.
 
+`python -m drycastle_pipeline building-run --parcel P-0004 [--building w123] --glb b.glb --out b.json` (`edits/building_run.py`) rebuilds only the
+buildings of those parcels (a building id means its parcel) from the current `overrides.yaml` and `config/buildings/<id>.yaml`, without touching
+`work/buildings.json`: `derive.derive_parcel` (the rules stage's own loop body), then the export's `scene._add_parcels`, `build_chunk_scene` and
+`export_glb`, so node names, colours and axes are those of a full export (the tests check the node names and triangle counts against `build_scene`; on the
+village the counts equal the manifest's for 64 parcels). The GLB has `parcel_<ID>_visual/_collision`, `house_<bid>_visual/_collision` and
+`window_<bid>_*` (chunk-file frame, add it at the map root). The fragment has `parcels`, `buildings` (parcel to its building ids, for the window
+panes), `replaces` (node names to hide: every name a full export could have for those parcels), `nodes` (name to chunk), `triangles`, `warnings` (z-fighting
+faces of a hollow house, bad keys) and `timing_s`. Footprints and the terrain carved under them stay as baked; the documents the game reads
+(`interiors.json`, `windows.json`, `house_voxels.bin`, landmark rooms) are not written (`documents=False` of `_add_parcels`). The viewer's live
+loop is in docs/viewer-and-editor.md.
+
+`building-serve` is the same as a long-lived worker for that loop: one JSON line per request on stdin, one per answer on stdout (the first line is
+`{"ready": true}`; everything else printed goes to stderr). Request `{"id": 1, "glb": PATH, "parcels": [..], "buildings": [..], "files": ["w123.yaml"],
+"overrides": PATH, "overrides_base": PATH}`; answer `{"id": 1, "ok": true, "fragment": {..}}` or `{"id": 1, "ok": false, "error": ".."}` (a bad file
+fails that answer, the worker stays). Targets are the given parcels and buildings, the parcels of the changed detail `files`, and the parcels whose
+overrides entry (by parcel ID or building id) or `keep_traced_footprint` membership differs between `overrides_base` and `overrides` (default the
+live file). The parcels, OSM buildings, terrain heights and rules are read once; overrides and detail files are read again when their stat changed;
+floor plans and roof fits are cached by content. Measured on the village (i7-11850H): ready after 0.7 s (loads and warms up), then per request, edit
+of an override of a house with a detail 0.15 to 0.4 s, a changed detail file 0.07 s (small house) to 0.5 s (the largest, 5 700 triangles, whose openings
+changed so the Rust floor plan is worked out again), three houses at once 0.3 s; a one-shot `building-run` is 0.9 s with `uv` start-up. What took the
+time and is gone: the interiors' voxel grids (not needed live), the z-fight check (vectorised in `core/zfight.py`, 7 times faster, same findings on all 175
+houses; the full export gains too) and the pure-Python YAML loader for the detail files (`openings.load_detail` uses the C loader like `rules.yaml`).
+
+The worker also answers the edit ops of the viewer's Photo to building tool (`edits/building_edit.py`; a request with `"op"` gets `{"id": N, "ok": true, "result": {..}}`):
+`state` (a building's override entry, detail form and openings, the footprint's edges with outward normals, `base_z`, the colour palettes), `edit` (`change`: any of
+`form` {roof, wall_top_m, top_m}, `override` {field: value|null}, `detail` {overhang_m, plinth_m, ridge_caps, roof_tiles, gutter, corners, bands, interior, frame_colour,
+surround_colour, trim_colour}, `opening` {id, set} | {add} | {delete} | {duplicate}; answer `state`, `before`/`after` snapshots, `selected`), `restore` (a snapshot `{override, detail}`: the
+entry block's text and the detail file's text, written back exactly; undo and redo), `snapshot`, `reset` (to `data/village/photos/<id>/measured.json`, written by every
+`facade_pipeline auto`). The files are edited with minimal diffs and atomically (a temp file in the same folder, then rename, under the same flock as `landmark_photo`):
+`overrides.yaml` line by line inside the building's block (comments and every other entry stay byte for byte), the detail file by top-level chunks (only the chunks a change
+touches are written again). A change is validated first (`openings.parse_detail`, `derive.load_overrides`); an invalid one writes nothing and answers `ok: false`. The
+rebuild is the usual loop: the viewer's poll sees the new mtime.
 ## Terrain, roads, props, spawns
 
 Settings for all of this are in the `terrain`, `roads`, `props` and `spawns` sections of
@@ -333,21 +388,22 @@ ground height, scale, rotation, broadleaf or conifer, chunk) and the game builds
 The forest floor also gets **ground objects** (fallen logs (not solid), stumps, boulders, root plates, anthills and burrows; `ground_objects.json`, map 0.13.0; see below).
 
 **Fence types and the texture library.** A fence section with a `type` is drawn in that type's style
-(`fencestyles.py`) instead of the plain box: `picket` and `wire` are one thin two-sided quad with a
+(`props/fencestyles.py`) instead of the plain box: `picket` and `wire` are one thin two-sided quad with a
 cut-out texture that follows the ground, with wood or metal posts; `brick_red`, `brick_white`,
 `stone_wall` and `concrete` are level-topped walls (they step on a slope) with a repeating texture, a
 flat coping and matching piers. Columns stand at every section joint and run end; `column` swaps them
 (`none`, `wood_post`, `metal_post`, `brick_red`, `brick_white`, `stone`, `concrete`), e.g. picket
 between brick piers. The colour is a tint: picket, wire and concrete are near-white textures, so the
 colour is their paint; brick and stone carry their own colours and default to white. Custom (hand-edited)
-fences always have a type (default `picket`); rule fences stay plain boxes unless `props.fences.type` is
-set in `rules.yaml`. The collision box of a section is unchanged.
+fences always have a type (default `picket`); rule fences stay plain boxes (the white `plain` texture of the library: a box that
+shows its tint) unless `props.fences.type` is set in `rules.yaml`. The collision box of a thin section is unchanged. A wall type
+(`brick_red`, `brick_white`, `stone_wall`, `concrete`) is not in the props at all: it is a house-destruction object (see Fence sections).
 
 The textures are a library, not part of the fences: `assets/manifest.json` `textures` lists each one (id,
 PNG under `assets/`, `tile_m` = the size of one repeat in metres, `alpha`, `tintable`, mean colour), and
-`textures.py` gives any mesh builder `texture(id).uv(...)` and a `TexturedBuilder`. The PNGs are built by
-`python3 -I scripts/make_textures.py` (standard library only, deterministic; `--sheet FILE` writes a contact
-sheet). `uv run python -m drycastle_pipeline.fence_preview` (in `pipeline/`) draws every fence type from its
+`core/textures.py` gives any mesh builder `texture(id).uv(...)` and a `TexturedBuilder`. The PNGs are built by
+`python3 -I scripts/art/make_textures.py` (standard library only, deterministic; `--sheet FILE` writes a contact
+sheet). `uv run python -m drycastle_pipeline.preview.fences` (in `pipeline/`) draws every fence type from its
 real meshes, UVs and textures into `out/textures/fences.png`, so the look can be checked without the game.
 
 **Hand edits** (`pipeline/config/edits.json`, read by the props stage; `--edits PATH` overrides the
@@ -358,14 +414,14 @@ placed utility poles) whose poles are both placed; an object may carry `z` (abso
 least 3 `[x, y]` absolute S-JTSK points, no self-intersection, `water_y` for a water type) are hand-drawn ground (see "Parcels and ground areas"); the props stage reads
 only their water ones (no trees in a lake). `zones` (`Z-NNNN`: `kind`, `polygon`) are what an area means in play (see "Zones"); the props
 stage reads the `player_spawn` ones. The format and validator are documented in
-`pipeline/src/drycastle_pipeline/edits.py`. Entries for parcels that no longer exist are skipped
+`pipeline/src/drycastle_pipeline/edits/schema.py`. Entries for parcels that no longer exist are skipped
 with a warning; schema errors fail the stage.
 
 **Spawns**: `out/village/map/spawns.json` has seeded points inside the `player_spawn` zones only (see "Zones"),
 inside the terrain and clear of buildings, trees and water, with elevation, `kind` (`zone`, or `random` on a map without a
 spawn zone), `zone` (the id of the zone) and chunk index. No road points.
 
-**Street lamps** (`lamps.py`, run by the props stage, `make props`): `data/village/work/lamps.json` holds
+**Street lamps** (`roads/lamps.py`, run by the props stage, `make props`): `data/village/work/lamps.json` holds
 one point per lamp (`id` `L-NNNN`, `x`, `y`, `z` elevation, `source` `osm` or `rule`, `osm_id`,
 `highway`, `parcel`, `chunk`). OSM `highway=street_lamp` and `man_made=street_lamp` nodes are in the
 Overpass query and in `normalised/street_lamps.geojson`; each one is kept if it is inside the terrain
@@ -379,29 +435,58 @@ lamp nodes: run `make fetch --force` once, then `make normalise` and `make props
 builds the pole, the head and the light from primitives, so the viewer ignores them.
 
 **Fence sections (`fences.json`).** The fences are baked into the chunk GLBs, but the game server also needs where they
-stand (a gang member hops a pet's fence, `docs/events/thieves/05-pets.md`). The props stage writes the sections that
-`make_fences` produced (the same list as `fences` of `work/props.json`) to `data/village/work/fences.json`; the export copies it to
-`out/village/map/fences.json` (`files.fences`; no map version bump; absent when the map has no props stage output, a stale
-file is deleted; a loader that does not know it, or a map without it, means "no fence data"). Format, version 1:
+stand (a gang member hops a pet's fence, `docs/events/thieves/05-pets.md`) and how they break (`docs/fence-destruction.md`). The props
+stage writes the sections that `make_fences` produced (the same list as `fences` of `work/props.json`) to
+`data/village/work/fences.json`; the export adds the keys only it can know (what each section is drawn as, its pieces, where its
+collider is: map 0.16.0) and writes `out/village/map/fences.json` (`files.fences`; absent when the map has no props stage output, a stale
+file is deleted; a loader that does not know it, or a map without it, means "no fence data"). Format, version 1 (keys are only
+ever added):
 
 ```json
 {"version": 1,
  "axes": "local metres, x east, y north, z up (elevation of the ground at each end); height_m above that",
  "fences": [{"parcel": "P-0412", "group": "G-0003", "a": [12.5, 40.0], "b": [16.25, 40.0], "za": 187.1, "zb": 187.2,
-             "height_m": 1.2, "type": null}]}
+             "height_m": 1.2, "type": "picket", "kind": "picket", "thickness_m": 0.08, "colour": "#8a6a47",
+             "pieces": 31, "piece_m": 0.125, "piece0_m": -0.01875, "uv": [25.0, 2.0, 0.004, 0.996],
+             "collider": "parcel_P-0412_props_collision"}]}
 ```
 
 One entry per section (a straight piece of at most `props.fences.section_m`, in parcel ID order, along each fence line in order):
 `a` and `b` its two end points (`[x, y]`, local metres as `parcels.json`), `za` and `zb` the ground elevation under them (as
 `terrain.json`), `height_m` the effective fence height (the section's own for a custom fence, else `props.fences.height_m`),
-`type` the effective fence type (`picket`, `wire`, `brick_red`, ... as `edits.py` `FENCE_TYPES`) or `null` for the plain box,
+`type` the effective fence type (`picket`, `wire`, `brick_red`, ... as `edits/schema.py` `FENCE_TYPES`) or `null` for the plain box,
 `parcel` the owning parcel and `group` the property group of that parcel (`G-NNNN`, as in `groups.json`) or `null`. A group's fence
 is one line round the members' outer edge, each piece owned by its member parcel. The gate gap and the stretches
 cleared of buildings and roads are simply missing: the sections are the fence that stands. `make parcel-run` (the editor's live
 regeneration) does not rewrite it; run `make map-update` (or `make props export`) after changing fences.
 
-**Satellite dishes** (`dishes.py`, `scripts/make_satellite_dish_model.py`; the Thieves event steals them, `docs/events/thieves/06-dishes.md`).
-The model is a generated household dish, 0.7 m across, on a short wall arm (`python3 -I scripts/make_satellite_dish_model.py`
+Keys added by the export (`export/scene.py` `fence_docs`; the position of a section in the list is its **index**, the id the game uses
+everywhere): `kind` (`plain` = no type, `picket`, `wire` or `wall`), `thickness_m` and `colour` (`#rrggbb`, the tint) as drawn. A *thin*
+section (plain, picket, wire) breaks in equal strips, its **pieces**, and also has `pieces` (1 to 64), `piece_m` (their width,
+metres along a to b), `piece0_m` (where piece 0 starts, metres from a, at most 0; piece j covers
+`[piece0_m + j piece_m, piece0_m + (j + 1) piece_m]` clipped to the section), `uv` (`[u at a, u per metre, v at the bottom, v at the top]`:
+the texture coordinates its panel is drawn with), `posts` (map 0.16.1, absent when none: the posts that break and fall with one of its pieces,
+`[along_m from a, width_m, z0, z1, "#rrggbb"]` each; a joint's post is the first section's; they are drawn in the `plain` textured node
+with that piece's TEXCOORD_1) and `collider` (the `props_collision` node that holds its box:
+`parcel_<ID>_props_collision`, or `props_collision@<ix>,<iy>` for a fence with no parcel in chunk ix, iy; `null` when the
+`props.fences.collision` rule is off, as it is in the village profile). A picket piece is one board: the run-continuous along that the
+panel's u uses puts the piece edges in the middle of the gaps between boards (the first piece may start before a), a wire piece is
+0.5 m and a plain one 0.25 m, uniform from a. A *wall* section (brick, stone, concrete types) has `grid`, its grid id in
+`house_voxels.bin` (`fence_<index:05d>`).
+
+The panel of a thin section carries the piece in the mesh too: every vertex of its textured node (`<base>_tex_picket`, `_wire` or
+`_plain`) has TEXCOORD_1 = (index + 0.5, (metres from a along the section - `piece0_m`) / `piece_m`), so the floor of y is the piece
+(`props/fencestyles.py` `section_docs` and `_Pieces`; `core/textures.py` `TexturedMesh.uv2`; `export_glb` renames trimesh's `_UV2`).
+The posts of a thin section stay in the flat `props` node. A wall section is out of `props`, `props_tex_*` and `props_collision`: per
+section a flat `house_fence_<index:05d>_visual` (caps, flat posts), `house_fence_<index:05d>_visual_tex_<texture>` and
+`house_fence_<index:05d>_collision` (closed boxes of the wall and the piers it owns; always written, whatever the collision rule says),
+in the chunk of its midpoint. A pier at a joint of connected walls belongs to the lowest index and is drawn and built once. Each
+wall also has a voxel grid in `house_voxels.bin` (`props/fencewalls.py`: 0.25 m cells in the section's own frame, +x from a to b,
++y to its left, one cell thick at least, foundation under the ground line and in the lowest layer; materials 7 brick, 8 stone,
+9 concrete).
+
+**Satellite dishes** (`edits/dishes.py`, `scripts/models/make_satellite_dish_model.py`; the Thieves event steals them, `docs/events/thieves/06-dishes.md`).
+The model is a generated household dish, 0.7 m across, on a short wall arm (`python3 -I scripts/models/make_satellite_dish_model.py`
 rebuilds `assets/drycastle-generated-models/satellite_dish.glb`, byte for byte; the asset `pack:drycastle-generated-models/satellite_dish`
 is in `assets/manifest.json`, category `other` so the editor's palette offers it, CC0 like the pack's other models). Its origin is the
 point of the wall where the arm leaves it, glTF y up and **+X out of the wall**, so a placed dish's `rotation_deg` is the way its wall
@@ -413,8 +498,8 @@ placed object the editor can see, move and delete, and `objects.json` gets it wi
 
 ```
 cd pipeline
-uv run python -m drycastle_pipeline.dishes --dry-run      # what it would do (--chance P overrides dish_chance)
-uv run python -m drycastle_pipeline.dishes                # appends the dishes to config/edits.json
+uv run python -m drycastle_pipeline.edits.dishes --dry-run      # what it would do (--chance P overrides dish_chance)
+uv run python -m drycastle_pipeline.edits.dishes                # appends the dishes to config/edits.json
 ```
 
 Each dwelling (`area:house`, `area:large`, `type:commercial`; not hand-modelled landmarks) has a chance `dishes.dish_chance` (rules.yaml,
@@ -450,13 +535,13 @@ chunk and role, not one per tree. The surface of a hit (wood or foliage) comes f
 **Per-tree hiding (map 0.12.0, `"base_uv2": true` in `trees.json`'s `model`).** Every props mesh that has tree triangles carries a
 second UV set (glTF `TEXCOORD_1`, Godot `UV2`, two floats per vertex): for a tree's vertices the tree's base point (`x`, `y` of its
 record, on the ground at the trunk centre) as (POSITION x, POSITION z) of that mesh, i.e. `x` and `-y` of the map frame; for every
-other vertex (fences) `export.NO_TREE_UV2` (1e6, 1e6). So `MODEL_MATRIX * vec4(UV2.x, VERTEX.y, UV2.y, 1.0)` is the world point
+other vertex (fences) `export/gltf.py` `NO_TREE_UV2` (1e6, 1e6). So `MODEL_MATRIX * vec4(UV2.x, VERTEX.y, UV2.y, 1.0)` is the world point
 of the tree base, and a vertex shader can drop a whole tree near the player with the chunk still one draw. Meshes without trees have
 no UV2. It is written by `export.to_trimesh` from `Mesh.bases` (set by `propmeshes.trees_mesh`) and renamed from trimesh's
-`_UV2` by `export.export_glb`, which every GLB that may hold trees (chunks, `parcel-run --glb`) goes through.
+`_UV2` by `export/gltf.py` `export_glb`, which every GLB that may hold trees (chunks, `parcel-run --glb`) goes through.
 
 **Ground objects (`ground_objects.json`, map 0.13.0, `files.ground_objects`; `props.ground_objects` in `rules.yaml`).** Objects
-on the forest floor (all solid but the fallen logs, #359), placed by the props stage (`groundobjects.py`, seeded per 25 m cell of the canopy mask, so reruns are identical;
+on the forest floor (all solid but the fallen logs, #359), placed by the props stage (`props/groundobjects.py`, seeded per 25 m cell of the canopy mask, so reruns are identical;
 `props.json` carries them under `ground_objects`). Only on the canopy of the orthophoto that lies on ground of a `ground_kinds` type
 (forest), never on a property (building plot or garden), nor within the clearances of a building, road or path, placed object or
 water, never within `trunk_clearance_m` of a tree trunk, and never on another ground object. Densities are per hectare of canopy and
@@ -487,15 +572,15 @@ mesh, the file and the solids alike. Collision (`ShooterCore/Colliders/GroundObj
 one static body per chunk and surface (wood: logs, stumps, plates; rock: boulders; ground: anthills and burrows, a square frustum inside the cone, 0.55 and 0.7 of the height). Walking into a ledge up to `MoveConsts.StepHeight`
 (0.3 m) lifts the player onto it, so a log thinner than about 0.35 m is stepped over; thicker logs, stumps and boulders are jumped onto
 (jump peak about 1.1 m) and stood on (flat tops). The collider and the mesh are checked against each other by
-`tests/test_ground_objects.py` and `GroundObjectColliderTests` through `fixtures/ground_object_parity.json`
-(`UPDATE_GROUND_PARITY=1 uv run pytest tests/test_ground_objects.py` rewrites it).
+`tests/props/test_ground_objects.py` and `GroundObjectColliderTests` through `fixtures/ground_object_parity.json`
+(`UPDATE_GROUND_PARITY=1 uv run pytest tests/props/test_ground_objects.py` rewrites it).
 
 ## Ground patches (preview and water)
 
 A ground patch (`ground_patches` in `edits.json`, see "Ground patches" under "Parcels and ground areas") is ground of one type in
 the baked map: the parcels stage makes a ground area of it, so the terrain colour, the detail and the trees follow on the next
 full run and the chunk files hold no node for it. Two things come from the patch outside of that, both built by
-`patches.py` with the same code (so what is hot-reloaded equals what is baked):
+`ground/patches.py` with the same code (so what is hot-reloaded equals what is baked):
 
 * **Preview** (hot reload). Before the full run the editor shows a patch as one flat mesh in the first colour of its type: the polygon is cut along the terrain mesh
   triangles and, where it covers a road ribbon, along the ribbon outline, so the edges are exact and
@@ -529,7 +614,7 @@ every patch overlapping a named one, whose visible area changes with it), `trian
 ground something to look at. It reads `parcels`, `buildings`, `roads`, `terrain`, `props` (fences, trees), `objects`
 and `edits.json` (water patches), and writes `data/village/work/detail.json` (clutter), `detail_patches.npy` and
 `detail_patches.json` (patch triangles). `python -m drycastle_pipeline detail --work DIR` reads and writes another work
-directory (experiments). The module is `detail.py`; every number is in the `detail` section of `rules.yaml`.
+directory (experiments). The module is `detail/detail.py`; every number is in the `detail` section of `rules.yaml`.
 
 **Area types and recipes.** `detail.area_type(parcel)` says what kind of ground a parcel is and so which recipe runs:
 `garden` (parcel kinds `garden` and `building_plot`), `field` (`other`), `forest`, `road`, or nothing (`water`). It is
@@ -554,7 +639,7 @@ objects (a circle of half the footprint diagonal plus 0.3 m), water patches and 
   **Mud and puddles** (`mud` and `puddle` layers and textures, `detail.forest.mud`): a few patches per hectare outside the swamp, in damp spots
   (a noise like moss's, likelier in hollows) and along the edge of the paths and tracks (`track`, `path`, `footway`; one candidate about every
   30 m of the way, from the way's own stream so every tile and parcel it crosses agrees), a small puddle in the middle of a third of them.
-* **swamp ground** (`detail.swamp`; `detail.swamp_zone`; Rust `wet.rs`): ground of the types `swamp.kinds` (`forest`, `meadow`)
+* **swamp ground** (`detail.swamp`; `detail/swamp.py` `swamp_zone`; Rust `wet.rs`): ground of the types `swamp.kinds` (`forest`, `meadow`)
   within the reach of water gets a wet floor in place of the plain one. The zone is `props.wet_zone` (water ground areas and the wet
   areas of water patches) buffered by `props.trees.stands.swamp.reach_m` (25 m), the very zone the swamp stand of trees stands in, so trees and ground
   agree; the Rust engine is handed it as `swamp` in its input. Inside it: a dark wet-earth base (`swamp` layer, flat colours `swamp.colours`,
@@ -567,7 +652,7 @@ objects (a circle of half the footprint diagonal plus 0.3 m), water patches and 
   before, 399k after (+56k: mud and puddles of the plain forest +17k, the swamp floor +39k; of the 399k the swamp base is 42k, mud 26k, puddle 6k).
 * **village** (village ground: street sides, greens): grass on all of it beside the OSM carriageway, tufts along the asphalt edge,
   pebbles on the gravel.
-* **dike** (`dike.py`, `detail.dike` in `rules.yaml`; the parcels P-0073, P-0821 and P-0805 are the earth dike north of the village, whatever
+* **dike** (`detail/dike.py`, `detail.dike` in `rules.yaml`; the parcels P-0073, P-0821 and P-0805 are the earth dike north of the village, whatever
   their kind, and `clips` names parcels of which only a part is: the ground of P-1057 and of P-1021 within 12 m of the dike's road, of P-1059 within 12 m of its track, and of P-0847 and
   P-0089 within 12 m of the service road that continues it north through H to G, the rest keeps its recipe): the parcel is the dike and the terrain already holds the hill, so nothing is shaped here. The road edges inside it get a
   gravel track (patch layer `dike_track`, texture `dike_gravel`: fine light pebbles with hard-edged grass patches, 8 m x 4 m tile)
@@ -578,7 +663,7 @@ objects (a circle of half the footprint diagonal plus 0.3 m), water patches and 
   on the track's grass patches (found by reading the texture). Only the part of a parcel inside the terrain coverage gets detail (of
   P-0821's 73,000 m2 about 7,700 m2). About 30k patch triangles and 14k instances for the three parcels; `tall_grass` reaches its
   per-chunk cap in the busiest chunk of P-0073.
-* **crop** (`crop.py`, `detail.crop` in `rules.yaml`; ground types `crop_grain`, `crop_corn`, `crop_potato`, `crop_rapeseed`,
+* **crop** (`detail/crop.py`, `detail.crop` in `rules.yaml`; ground types `crop_grain`, `crop_corn`, `crop_potato`, `crop_rapeseed`,
   `crop_bare`, drawn only: a ground patch of one of them is a crop field, painted in the Ground tool; an unpainted field keeps
   `field`; the five types hold their own numbers as `detail` over `detail.crop`). Cosmetic: nothing collides or blocks a bullet.
   Ground: flat tones, or a texture turned along the rows (potato `soil_rows`, bare `dirt`). **Border zone**: `edge.feather_m`
@@ -605,9 +690,9 @@ objects (a circle of half the footprint diagonal plus 0.3 m), water patches and 
   the row direction (or a jittered grid), ~4 to 10 per 100 m2; artifacts are 2 to 10 per patch (`per_ha` 4, none under 400 m2),
   clustered at a corner, on the edge or alone inside, plants keep `radius_m` clear. No new instance kinds.
   The Rust engine runs the recipe too (`rust/detail/src/crop.rs`, in parallel with the others, written after them in
-  `detail_patches.npy`, and writes `detail_crops.json`): a line-by-line port of `crop.py` that reproduces Python's
+  `detail_patches.npy`, and writes `detail_crops.json`): a line-by-line port of `detail/crop.py` that reproduces Python's
   `random.Random`, numpy's generator (PCG64) and `round` bit for bit, so for the same inputs it gives the same instances as
-  the Python twin (`tests/test_crop_rust.py`). The patches are draped in 24-cell tiles on all cores. `crop.py` stays as the twin
+  the Python twin (`tests/detail/test_crop_rust.py`). The patches are draped in 24-cell tiles on all cores. `detail/crop.py` stays as the twin
   of the tools (`parcel-run`, `patch-run`, previews) and the reference of the tests: change one, change the other.
   **`crops.json`** (map `files.crops`, copied from `detail_crops.json`; only maps with a crop patch): `{format_version: 1, axes,
   chunk_size_m, kinds: {kind: {role: plant|artifact, asset | synty: [Farm pack prefab names, full `SM_...`]}}, chunks: {"ix_iy": {kind: [[x, y, z, rot,
@@ -645,7 +730,7 @@ Coordinates have two decimals; `rot` turns about the vertical axis counter-clock
 a chunk with no instance is absent. `clutter_meshes.glb` (`files.clutter_meshes`) has one node per kind named as the kind
 (`mesh`), flat vertex colours (a few shades of the kind's palette across its faces; an instance varies only in turn and
 scale), glTF axes (Y up), at scale 1 in metres, standing on y = 0 with its middle on the origin, 4 to 27 triangles
-(`detail_meshes.py`: tuft 15, flower 27, pebble 8, rock 18, leaf 4, stick 12, fern 18). The game draws them as one
+(`detail/meshes.py`: tuft 15, flower 27, pebble 8, rock 18, leaf 4, stick 12, fern 18). The game draws them as one
 instanced mesh per chunk and kind, near the player only; the headless server ignores them. Nothing in the clutter is solid.
 
 Budgets: `detail.caps_per_chunk` caps each kind per chunk (surplus instances go by a hash of the position, so the result is
@@ -655,14 +740,17 @@ purpose: a stored instance costs about 33 bytes, so the open land (150 ha) canno
 wanted, generate it near the player at run time from a per-chunk density instead.
 
 All random choices are seeded with `sha256("<parcel id>:detail:<purpose>")` (verges with the road edge ID), so reruns give
-identical files. `uv run python -m drycastle_pipeline.detail_preview --parcel P-0637 ` draws the detail of
+identical files. `uv run python -m drycastle_pipeline.preview.detail --parcel P-0637 ` draws the detail of
 one parcel top-down from the real patches, textures and clutter meshes into `out/detail/`.
 
-**Rust engine** (`pipeline/rust/detail`, `detail_rust.py`). The Python stage takes about 250 s on the full village map (the big
+**Floor plans** of hollow houses (`buildings/floorplan.py`, ADR 0041) are worked out by the same module (`floorplan.rs`,
+`floor_plans`), so `export` needs it built too. Whole flow: [interiors.md](interiors.md).
+
+**Rust engine** (`pipeline/rust/detail`, `detail/rust.py`). The Python stage takes about 250 s on the full village map (the big
 ground areas and the dike are most of it: shapely calls on 100 ha polygons, a Poisson-disc sweep and point-in-polygon tests per
 point); the Rust engine does the same work on all cores in 7 to 8 s (26 s on one core) and writes the same four files
 (`detail.json`, `detail_patches.npy`, `detail_patches.json`, `detail_meadow.bin`, formats unchanged, so the export and the game read
-them as before). The stage runs on the Rust engine only; the Python build (`detail.run_reference`, `build_village_detail`) stays as the
+them as before). The stage runs on the Rust engine only; the Python build (`detail.run_reference`, `detail/build.py` `build_village_detail`) stays as the
 reference the tests compare it with and is not a stage.
 
 The same module also does three jobs for other stages. Each has its Python reference, gives the reference's output (not merely an
@@ -683,7 +771,7 @@ few points, the forest-edge distance comes from one precomputed mask (`props.Edg
 * **Build**: `make detail-rust-build` (maturin into the pipeline venv; needs `cargo` and the GEOS development files, e.g. `sudo dnf install geos-devel`
   on Fedora or `libgeos-dev` on Debian, because the `geos` crate links the system GEOS, the library shapely wraps; the build is a
   plain Rust build of about 15 s. Use a GEOS of the same version as shapely's (`python -c "import shapely; print(shapely.geos_version)"`)
-  so the geometry matches the Python stage; the module needs the system `libgeos` at run time too). `make setup` (`uv sync`) removes the module again: build it again after.
+  so the geometry matches the Python stage; the module needs the system `libgeos` at run time too). `make setup` syncs (with the `reader` extra, the API client of photo to building) and then builds the module again; a bare `uv sync` removes it.
   `cd pipeline/rust/detail && cargo test --release` runs the Rust tests.
 * **Running it**: `make detail` and `make map` build the engine first (`detail-rust-build`), then run it; a stage run without the
   module fails with the build hint. There is no engine switch. `DRYCASTLE_DETAIL_THREADS=N` caps the
@@ -714,7 +802,7 @@ implemented.
 a density raster, `work/detail_meadow.bin`, copied by the export as `meadow.bin` (`files.meadow`): 2 m cells, one byte per cell per layer (tuft, flower, fern, pebble,
 litter, floor), zlib per chunk, about 0.7 MB for the village. A cell is on it only where its whole jitter window is free ground (no buildings, fences, roads, objects, water patches)
 and the density comes from the recipe's zones (edge band, tone and litter patches, bare soil, near a trunk) times smooth noise; see `detail.meadow` in `rules.yaml` and
-`meadow.py`. The game generates the instances at run time (`docs/viewer-and-editor.md`, "Meadow clutter"). `detail_preview --meadow` draws what the game would generate for a parcel.
+`detail/meadow.py`. The game generates the instances at run time (`docs/viewer-and-editor.md`, "Meadow clutter"). `preview/detail.py --meadow` draws what the game would generate for a parcel.
 
 **Clumps and species zones (map 0.10.0, `meadow.bin` format 3).** Growth is patchy, not even: the meadow density is multiplied by a smoothed noise per layer
 (`detail.meadow.layers.<name>.clump`, patches of `clump_m`), and the stored garden tufts likewise (`detail.clutter.tuft.clump`); where nobody mows (within `unmown_m` of a fence, a wall or a
@@ -722,9 +810,9 @@ building edge) tufts are thicker (`unmown`). The raster has a *zone byte* per ce
 Voronoi patch of `patch_m` ≈ 3 to 8 m, picked from the shares in `zones.<type>.mixes`; the wet mix beside water, the unmown mix where nobody mows, the dry mix in half of a field's edge band, the swamp mix (9) on swamp ground, over all the others), the low
 nibble the dryness (8 = neutral, 10 tint units a step: drier at a field's edge, fresher beside water, fences and in swamp). Mix 9, `swamp` (`zones.<type>.swamp_mix`): `tuft` is reed and tall grass,
 `flower` buttercups, `litter` leaves and sticks, `floor` moss mounds and branches (the fern and pebble layers keep their kinds). A puddle patch gets nothing at all. A layer lists per mix which kinds it makes and in what shares (a mix names only the
-layers it changes), so a patch of one mix grows one set of species with strays. `meadow.bin` has a kind table (with the tint flag), the mixes per layer, and the zone plane after the layers (format in `meadow.py`).
+layers it changes), so a patch of one mix grows one set of species with strays. `meadow.bin` has a kind table (with the tint flag), the mixes per layer, and the zone plane after the layers (format in `detail/meadow.py`).
 
-**Kinds (map 0.10.0).** `clutter_meshes.glb` has 28 tiny meshes (3 to 30 triangles, `detail_meshes.py`; `detail_preview --kinds` draws a contact sheet to `out/detail/kinds.png`):
+**Kinds (map 0.10.0).** `clutter_meshes.glb` has 28 tiny meshes (3 to 30 triangles, `detail/meshes.py`; `preview/detail.py --kinds` draws a contact sheet to `out/detail/kinds.png`):
 the grasses `tuft`, `tall_grass` (seed heads), `straw` (dry), `clover` (a flat mat), `reed` (by water) and `weed` (broad leaves), `fern`; the wild flowers `dandelion` (with a puffball), `daisy`,
 `red_clover`, `buttercup`, `poppy`, `cornflower`, `yarrow` (umbels); the garden flowers `tulip`, `sunflower`, `spike` (hollyhock or lupin) and `rose` (a bush); and `pebble`, `rock`, `leaf`, `stick`
 (and `flower`, the first mixed-flower mesh, which no recipe uses any more); and the forest floor (`detail_meshes.FOREST_FLOOR`, meadow only): `mushroom` (three caps), `branch` (1.3 m, lying, 30 triangles), `moss_mound` (0.7 m dome), `fern_big` (0.7 m, tintable) and `stump_small` (0.27 m, rotten). Wild and garden flowers are kept apart: a yard (garden and plot recipes) grows garden flowers only, in one-species clusters
@@ -752,27 +840,28 @@ and `parcel_<ID>_collision` (extruded footprint, no roof detail) for each parcel
 vertex); `roads`; `parcel_<ID>_props` (that parcel's fences and trees, visual) and
 `parcel_<ID>_props_collision` (its fences, only when the `fences.collision` rule is on), placed in
 the parcel's own chunk file so one parcel's props can be swapped at runtime; `parcel_<ID>_props_tex_<texture id>`
-(map 0.7.0: the textured parts of that parcel's typed fences, one node per texture; it carries UVs and a tint as
+(map 0.7.0: the textured parts of that parcel's fences, one node per texture, `plain` being the box of an untyped fence since 0.16.0; it carries UVs and a tint as
 vertex colour, and no image: the loader draws a node named `<node>_tex_<id>` with texture `<id>` of the asset
 library, and the manifest's `textures` lists the ids the map uses); `patch_<ID>` (see Ground patches); `props` and
-`props_collision` remain only for items without a parcel (the orthophoto trees). The manifest says
+`props_collision` remain only for items without a parcel (the orthophoto trees). A fence wall (brick, stone, concrete types; map 0.16.0)
+has `house_fence_<index>_visual`, `_visual_tex_<texture id>` and `_collision` nodes of its own (Fence sections). The manifest says
 `"props_layout": "per_parcel"`; `map_version` went from `0.1.0` to `0.2.0` for this node-layout
 change (pre-1.0, a node-layout change bumps the minor part). Also
 `parcels.json` (ID, cadastral reference, kind, polygon and anchor in local metres with x east and
 y north, chunk, building IDs), `roads.json`, `spawns.json` and `manifest.json` (map version
 `<MAP_VERSION_BASE>-village`, chunk list with triangle counts per node, generated parts, terrain grid info,
-attribution, input hashes including the work files). The output has no timestamp and is
+attribution, input hashes including the work files, `file_sha256`: the sha256 of every file of `files`, so the build hash the game's join check compares covers them). The output has no timestamp and is
 byte-identical for identical input.
 
 **Bunkers (`bunkers.json`).** The three bunkers are buildings with `model: bunker` in `config/overrides.yaml`
-(`pipeline/src/drycastle_pipeline/bunker.py`, ADR 0009): one room behind 0.5 m walls, an open doorway on the wall facing
+(`pipeline/src/drycastle_pipeline/buildings/landmarks/bunker.py`, ADR 0009): one room behind 0.5 m walls, an open doorway on the wall facing
 `model_axis`, firing slits that are real openings, and three more rooms under it (2.4 m floor to floor), one per floor on the
 same footprint. A 1 m square hatch in each floor, in a different place on each, leads down; a ladder hangs on one edge of
 it. The ground floor has no collision (a player stands on the flattened terrain, so the terrain collision round a bunker is
 built at the full grid), and its hatch is cut out of the terrain and `terrain_collision` (`terrain.cut_holes`). The floors,
-ceilings, walls and furniture underneath are the collision of the shell. `bunkers.json` (listed under `files.bunkers`, only
+ceilings and walls underneath are the collision of the shell; the furniture is `props` (below). `bunkers.json` (listed under `files.bunkers`, only
 when the map has a bunker) holds per bunker `{"id", "parcel", "floors": [{"level", "polygon", "z0", "z1"}], "ladders":
-[{"x", "y", "dx", "dy", "z0", "z1"}], "hatch": ring, "intel": {"x", "y", "dx", "dy", "z0", "z1", "width"}}` (`intel` is the wall
+[{"x", "y", "dx", "dy", "z0", "z1"}], "hatch": ring, "atlas", "props": [{"model", "pos": [x, y, z], "yaw", "scale", "boxes"}], "intel": {"x", "y", "dx", "dy", "z0", "z1", "width"}}` (`intel` is the wall
 of the lowest floor, the command post, that the intel screen hangs on: the middle of the screen on the wall, the way it
 faces, its lower and upper edge and its width, 1.6 to 3.0 m; the pipeline keeps furniture off the strip in front of it and
 leaves the key out when no wall takes a screen; ADR 0017; since the amendment it is only the game's fallback, used when the map has no hangar object): `level` 0 is the ground floor and -1 to -3 the floors under it; the
@@ -781,8 +870,11 @@ its walls, floor and roof, so a blast on a wall's inner face is inside and one o
 the spot where the climber stands (`x`, `y`), the way they face (`dx`, `dy`) and the floors it joins (`z0` below, `z1`
 above). The shooter's server uses the rooms for the shelter rule (`ShooterCore/Bunkers/Shelters.cs`: a blast hurts a player
 only when both are in the open or both are in the same room), and the ladders go to every player body (`Ladders.Climb`, the
-shared movement step). The client darkens the rooms and hangs a lamp in each (`shooter/BunkerLights.cs`). The placeable
+shared movement step). The client darkens the rooms and hangs a lamp in each (`shooter/Bunkers/BunkerLights.cs`). The placeable
 `prim:bunker` is the closed form (a placed object collides as one box) and has no room.
+
+**Hollow houses (`interiors.json`).** Per building whose detail says `interior: true`: shell, floor plan and doors.
+Listed under `files.interiors`, only when the map has one. Fields: [interiors.md](interiors.md).
 
 **Water bodies (`water.json`, version 2).** Written when the terrain exists, listed in `manifest.json` under
 `files.water`. One body per parcel or ground area (`parcels.json` `ground`) of a water kind (a type that carries the `water`
@@ -796,7 +888,7 @@ The surface is the median terrain height along the parcel outline (the shoreline
 centimetres as base64 of little-endian uint16, rows from the south, 0 outside the outline. `flow` is reserved (an empty
 list until flow is added). A water parcel or ground area with no terrain under its outline gets no body (a warning is printed).
 
-*The natural bed (`bed.py`).* Each body's depth comes from its outline alone (seeded, so the same map gives the same
+*The natural bed (`terrain/bed.py`).* Each body's depth comes from its outline alone (seeded, so the same map gives the same
 bed): depth grows from the bank over a shelf (banks shelve), a river (`water.river_ids` in `rules.yaml`, or any body at least
 `river_min_length_m` (400 m) long, since a water ground area's ID `A-NNNN` moves with the
 inputs and cannot name the Morava) gets pools and riffles from a seeded value-noise pattern along its main axis (mid-channel 2.5 m, pools to
@@ -857,14 +949,20 @@ ground is listed with `points: []` and the export warns. `player_spawn` has no e
 `{"version": 1, "axes": "...", "zones": [{"kind": "plantation", "areas": ["Z-0001"], "rings": [[[x, z], ...], ...]}]}`, one entry per kind that has a zone.
 Listed under `files.zone_polygons` of `manifest.json` and written **only when such a zone exists** (a stale file is deleted, no terrain needed); the map version
 is not bumped. A kind of `NO_POINT_KINDS` (`player_spawn`, `plantation`) has no entry in `zone_points.json`, and its `rules.yaml` `zones` section has no keys
-(`plantation: {}`). The server reads it as `ShooterCore.ZonePolygons` (`MapLoader.ZonePolygonsJson`, `NetServer.Plantation.cs`): `Contains(kind, x, z)`,
+(`plantation: {}`). The server reads it as `ShooterCore.ZonePolygons` (`MapLoader.ZonePolygonsJson`, `Net/Server/Highs/PlantationServer.cs`): `Contains(kind, x, z)`,
 2D even-odd point-in-polygon; no file or no zone: the feature is off, no error.
+
+**Static mineral nodes (`mineral_nodes.json`).** The `mineral_nodes` section of `edits.json` (`MN-0001`: `{"mineral": "<id of Minerals.All>", "position": [x, y] S-JTSK, "z"?}`) places a crystal at a fixed spot (GLOSSARY "Mineral node"); `z` is
+optional metres on the terrain's datum for a spot above the ground, else the (water-carved) terrain height. `export.docs.build_mineral_nodes` writes `{"version": 1, "axes": "...", "nodes": [{"id", "mineral", "x", "y", "z"}]}` (local metres as
+`zone_points.json`, sorted by id), listed under `files.mineral_nodes` and written **only when there is a node** (a stale file is deleted); the map version is not bumped. The server reads it as
+`ShooterCore.Mining.MineralNodeFile` (`MapLoader.MineralNodesJson`, `MapAreas.MineralNodes`) and `MineralsServer.BuildNodes` makes a static node of each (an unknown mineral is logged and skipped); the client draws every
+node the server sends with its mineral's crystal effects. No editor tool or MCP tool yet: edit `edits.json` (under its lock) and run `make export`.
 
 `parcels.json` also carries `zone_kinds`, `[{"name", "label", "group", "tint", "where_ground": [types] | null}]` in catalog
 order, for the editor's Zones tool; the drawn zones are not in it (the editor reads them from `edits.json`).
 
 The server reads the points as `ShooterCore.ZonePoints` (`Points(kind)`, `Count(kind)`, `Pick(kind, rng)`; the map loader
-keeps the text as `MapLoader.ZonePointsJson`, empty without the file): `NetServer.PickEventSpawn("bigfoot")` (or `"scud"`) returns a random
+keeps the text as `MapLoader.ZonePointsJson`, empty without the file): `MapAreas.PickEventSpawn("bigfoot")` (or `"scud"`) returns a random
 point in Godot ground axes (x east, y the terrain height, z = -north), or `null` when there is none (the map has no file, no
 zone of the kind, or nothing usable was left): the caller must handle it, and the wildlife keeper takes the points of each
 species. A broken or newer file is logged and counts as no points.
