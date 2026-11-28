@@ -1,5 +1,5 @@
 using Godot;
-using Drycastle.Shooter.Assets;
+using Drycastle.Shooter.Models;
 using Drycastle.Shooter.Effects;
 using Drycastle.ShooterCore.Effects;
 

@@ -2,7 +2,7 @@ using System.Text.Json;
 using Godot;
 using Drycastle.Shooter.Weapons;
 
-namespace Drycastle.Shooter.Assets;
+namespace Drycastle.Shooter.Models;
 
 /// <summary>
 /// Models and animation clips of the paid Synty packs (assets-private/synty, see <see cref="GamePaths.PrivateAssets"/>). A model GLB (glb/) carries

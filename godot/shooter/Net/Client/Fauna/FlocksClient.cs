@@ -1,5 +1,5 @@
 using Godot;
-using Drycastle.Shooter.Assets;
+using Drycastle.Shooter.Models;
 using Drycastle.Shooter.Net.Client.Aviation;
 using Drycastle.ShooterCore.Net;
 using Drycastle.ShooterCore.Vehicles;

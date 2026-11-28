@@ -1,7 +1,7 @@
 using Godot;
 using Drycastle.Shooter.Weapons;
 
-namespace Drycastle.Shooter.Assets;
+namespace Drycastle.Shooter.Models;
 
 /// <summary>
 /// Loads glTF/GLB models from the asset library (assets/, or DRYCASTLE_ASSETS) once and hands out copies. A path is looked up in the asset library first, then in

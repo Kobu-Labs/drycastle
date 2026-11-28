@@ -1,5 +1,5 @@
 using Godot;
-using Drycastle.Shooter.Assets;
+using Drycastle.Shooter.Models;
 using Drycastle.Shooter.Audio;
 using Drycastle.ShooterCore.Data;
 using Drycastle.ShooterCore.Net;

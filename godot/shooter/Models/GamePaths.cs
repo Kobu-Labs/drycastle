@@ -1,6 +1,6 @@
 using Godot;
 
-namespace Drycastle.Shooter.Assets;
+namespace Drycastle.Shooter.Models;
 
 /// <summary>Where the asset library and the map folder live. Dev runs: env vars / flags, else the repo layout. Exported builds: the folders next to the executable, so unzipping the package is all a player does.</summary>
 public static class GamePaths
