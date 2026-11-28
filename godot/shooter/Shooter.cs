@@ -1,5 +1,5 @@
 using Godot;
-using Drycastle.Shooter.Assets;
+using Drycastle.Shooter.Models;
 using Drycastle.Shooter.Audio;
 using Drycastle.Shooter.Buildings;
 using Drycastle.Shooter.Bunkers;

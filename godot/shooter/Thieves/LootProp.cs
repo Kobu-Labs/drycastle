@@ -1,5 +1,5 @@
 using Godot;
-using Drycastle.Shooter.Assets;
+using Drycastle.Shooter.Models;
 using Drycastle.ShooterCore.Thieves;
 
 namespace Drycastle.Shooter.Thieves;

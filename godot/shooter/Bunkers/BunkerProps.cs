@@ -1,6 +1,6 @@
 using System.Text.Json;
 using Godot;
-using Drycastle.Shooter.Assets;
+using Drycastle.Shooter.Models;
 using Drycastle.Shooter.Buildings;
 using Drycastle.ShooterCore.Colliders;
 using Drycastle.ShooterCore.Data;

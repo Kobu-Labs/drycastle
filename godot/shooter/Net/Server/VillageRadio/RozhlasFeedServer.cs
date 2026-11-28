@@ -1,5 +1,5 @@
 using Godot;
-using Drycastle.Shooter.Assets;
+using Drycastle.Shooter.Models;
 using Drycastle.Shooter.Loudspeaker;
 using Drycastle.Shooter.Vehicles;
 using Drycastle.ShooterCore.Chat;
