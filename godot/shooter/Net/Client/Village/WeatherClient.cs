@@ -103,26 +103,41 @@ public sealed class WeatherClient
         if (_ctx.Root.GetViewport().GetCamera3D() is { } cam) _rain.GlobalPosition = cam.GlobalPosition + new Vector3(0, BoxHeight, 0);
     }
 
-    /// <summary>One GPU emitter of thin vertical streaks: a flat box over the camera, the drops falling straight down. Drawn in world space, so the camera moves through the rain.</summary>
-    GpuParticles3D MakeRain()
+    /// <summary>
+    /// Draws one rain drop, a millimetre across, a hand's width in front of the camera for a moment, so the rain's two shaders (the drops' motion and their streak) compile on
+    /// joining and not when the first storm starts (the first storm of a session stalled the game a couple of seconds).
+    /// </summary>
+    public void WarmUp(Camera3D camera)
     {
-        var material = new StandardMaterial3D
+        if (_look.RainAmount <= 0 || !Sfx.Enabled) return;
+        var speck = new GpuParticles3D
         {
-            Transparency = BaseMaterial3D.TransparencyEnum.Alpha, BillboardMode = BaseMaterial3D.BillboardModeEnum.FixedY, CullMode = BaseMaterial3D.CullModeEnum.Disabled,
-            AlbedoColor = new Color(0.85f, 0.9f, 1f, 0.45f), Roughness = 1f,
-            EmissionEnabled = true, Emission = new Color(0.5f, 0.55f, 0.65f), EmissionEnergyMultiplier = 0.25f, // still a faint grey streak at night
+            Name = "RainWarm", Amount = 1, Lifetime = 0.2f, LocalCoords = false, Position = new Vector3(0, 0, -0.3f), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+            ProcessMaterial = Drops(), DrawPass1 = new QuadMesh { Size = new Vector2(0.002f, 0.002f), Material = DropLook() },
         };
-        var drops = new ParticleProcessMaterial
-        {
-            EmissionShape = ParticleProcessMaterial.EmissionShapeEnum.Box, EmissionBoxExtents = new Vector3(BoxWidth / 2f, 0.5f, BoxWidth / 2f),
-            Direction = Vector3.Down, Spread = 1.5f, Gravity = Vector3.Zero, InitialVelocityMin = DropSpeed * 0.9f, InitialVelocityMax = DropSpeed * 1.1f,
-        };
-        return new GpuParticles3D
-        {
-            Name = "StormRain", TopLevel = true, Emitting = false, LocalCoords = false, Amount = _look.RainAmount, Lifetime = FallMetres / DropSpeed, Preprocess = FallMetres / DropSpeed,
-            ProcessMaterial = drops, DrawPass1 = new QuadMesh { Size = new Vector2(0.012f, 0.7f), Material = material },
-            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
-            VisibilityAabb = new Aabb(new Vector3(-BoxWidth, -FallMetres - 4f, -BoxWidth), new Vector3(BoxWidth * 2f, FallMetres + 8f, BoxWidth * 2f)),
-        };
+        camera.AddChild(speck);
+        camera.GetTree().CreateTimer(0.5).Timeout += () => { if (GodotObject.IsInstanceValid(speck)) speck.QueueFree(); };
     }
+
+    /// <summary>One GPU emitter of thin vertical streaks: a flat box over the camera, the drops falling straight down. Drawn in world space, so the camera moves through the rain.</summary>
+    GpuParticles3D MakeRain() => new()
+    {
+        Name = "StormRain", TopLevel = true, Emitting = false, LocalCoords = false, Amount = _look.RainAmount, Lifetime = FallMetres / DropSpeed, Preprocess = FallMetres / DropSpeed,
+        ProcessMaterial = Drops(), DrawPass1 = new QuadMesh { Size = new Vector2(0.012f, 0.7f), Material = DropLook() },
+        CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+        VisibilityAabb = new Aabb(new Vector3(-BoxWidth, -FallMetres - 4f, -BoxWidth), new Vector3(BoxWidth * 2f, FallMetres + 8f, BoxWidth * 2f)),
+    };
+
+    static StandardMaterial3D DropLook() => new()
+    {
+        Transparency = BaseMaterial3D.TransparencyEnum.Alpha, BillboardMode = BaseMaterial3D.BillboardModeEnum.FixedY, CullMode = BaseMaterial3D.CullModeEnum.Disabled,
+        AlbedoColor = new Color(0.85f, 0.9f, 1f, 0.45f), Roughness = 1f,
+        EmissionEnabled = true, Emission = new Color(0.5f, 0.55f, 0.65f), EmissionEnergyMultiplier = 0.25f, // still a faint grey streak at night
+    };
+
+    static ParticleProcessMaterial Drops() => new()
+    {
+        EmissionShape = ParticleProcessMaterial.EmissionShapeEnum.Box, EmissionBoxExtents = new Vector3(BoxWidth / 2f, 0.5f, BoxWidth / 2f),
+        Direction = Vector3.Down, Spread = 1.5f, Gravity = Vector3.Zero, InitialVelocityMin = DropSpeed * 0.9f, InitialVelocityMax = DropSpeed * 1.1f,
+    };
 }
