@@ -222,7 +222,10 @@ public partial class NetClient : Node
     CropCrushClient _crush = null!;
     /// <summary>glass.json (set by the host); the defaults when it sets none.</summary>
     public GlassConfig GlassData = new();
+    /// <summary>environment.json <c>storm</c> (set by the host): the rain's amount and level on the client.</summary>
+    public StormLook StormData = new();
     MineralsClient _minerals = null!;
+    WeatherClient _weather = null!;
     HuntsClient _hunts = null!;
     ScreensClient _screens = null!;
     /// <summary>The sandbox mode's state and requests (the panel and the host reach them here).</summary>
@@ -303,6 +306,7 @@ public partial class NetClient : Node
         Chat = new ChatClient(Ctx, ItemData, CompanionData, Squads);
         TeamAdmin = new TeamsClient(Ctx, Chat);
         _minerals = new MineralsClient(Ctx);
+        _weather = new WeatherClient(Ctx, StormData);
         Loadouts = new LoadoutClient(Ctx, PerkData, Chat);
         _streaks = new KillstreaksClient(Ctx, Loadouts);
         _streaks.Used += id => _missile.OnStreakUsed(id);
@@ -539,6 +543,7 @@ public partial class NetClient : Node
         _groundItems.Render();
         _crates.Render();
         _minerals.Render();
+        _weather.Render(); // the rain round the camera and its sound
         _turrets.Render();
     }
 
@@ -732,6 +737,7 @@ public partial class NetClient : Node
         _hunts.OnEvent(kind, payload); // the Hunter's Log: answers and announcements (#336)
         _animals.OnPhoenixEvent(kind, payload); // the Phoenix's fall: a flash and the crash site's warning light
         _minerals.OnEvent(kind, payload); // the mineral nodes and the player's finds (#401)
+        _weather.OnEvent(kind, payload); // the thunderstorm: the sky, the flash and the thunder of a strike (#230)
         _effects.OnEvent(kind, payload); // the ammo, shots, launches, hits, blasts, and the street lamps and sign plates
         _match.OnEvent(kind, payload); // the match: phase, scoreboard, kills, the own spawn and death
         Loadouts.OnEvent(kind, payload);
