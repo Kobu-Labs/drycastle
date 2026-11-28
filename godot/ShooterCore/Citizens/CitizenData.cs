@@ -66,8 +66,8 @@ public sealed class MassConfig
     public float MassSeconds { get; set; } = 120;
     /// <summary>After the Mass completes: citizens stand and clap, the pastor flexes; then everyone is removed and the event is over.</summary>
     public float CompletedSeconds { get; set; } = 12;
-    /// <summary>How long Holystone can be taken after a Mass completed with no pastor killed (GLOSSARY "Mineral node"): 60 min.</summary>
-    public float HolystoneSeconds { get; set; } = 3600;
+    /// <summary>How long Holystone can be taken after a Mass completed with no pastor killed (GLOSSARY "Mineral node"): 60 s.</summary>
+    public float HolystoneSeconds { get; set; } = 60;
     /// <summary>The time over which the citizens leave their houses, and the radius of the houses that send one (a house 100 m away is 70 s of walking).</summary>
     public float StaggerSeconds { get; set; } = 25;
     public float HouseRadiusM { get; set; } = 100;
