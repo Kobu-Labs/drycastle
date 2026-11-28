@@ -203,11 +203,11 @@ public sealed partial class MineralCard : MarginContainer
             }
             Cluster(origin, scale, 0.3f, false);
             // the frosted pane: a pale wash and slanted streaks, inside the arch's upright part and its crown
-            DrawColoredPolygon(pts, new Color(s.Cover, 0.22f));
+            DrawColoredPolygon(pts, new Color(s.Cover, 0.6f)); // near opaque: the crystals barely show through
             for (var x = left + 10; x < right - 22; x += 22)
             {
                 var y0 = top + r - MathF.Sqrt(MathF.Max(0, r * r - MathF.Pow(x + 18 - left - r, 2))) + 3; // under the crown at the streak's top end
-                DrawLine(new Vector2(x + 18, y0), new Vector2(x, bottom - 2), new Color(1, 1, 1, 0.14f), 4, true);
+                DrawLine(new Vector2(x + 18, y0), new Vector2(x, bottom - 2), new Color(1, 1, 1, 0.22f), 4, true);
             }
         }
 
