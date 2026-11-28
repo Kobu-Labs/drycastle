@@ -93,6 +93,12 @@ public static class LauncherTheme
         t.SetStylebox("fill", "ProgressBar", Box(Accent, null, 0, 0, Space));
         t.SetColor("font_color", "ProgressBar", Text);
         t.SetFontSize("font_size", "ProgressBar", FontSmall);
+        // the page scrolls when the window is short: a slim bar in the surface colours
+        t.SetStylebox("panel", "ScrollContainer", new StyleBoxEmpty());
+        t.SetStylebox("scroll", "VScrollBar", Box(Surface, null, 0, Space / 2, 0));
+        t.SetStylebox("grabber", "VScrollBar", Box(Line, null, 0, Space / 2, 0));
+        t.SetStylebox("grabber_highlight", "VScrollBar", Box(Dim, null, 0, Space / 2, 0));
+        t.SetStylebox("grabber_pressed", "VScrollBar", Box(Accent, null, 0, Space / 2, 0));
         t.SetStylebox("panel", "PopupMenu", Box(Surface, Line));
         t.SetStylebox("hover", "PopupMenu", Box(Hover));
         t.SetFontSize("font_size", "PopupMenu", FontBody);
