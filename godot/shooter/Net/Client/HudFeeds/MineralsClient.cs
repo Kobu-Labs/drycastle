@@ -114,7 +114,10 @@ public sealed class MineralsClient
     public void Render()
     {
         // Thundernite is storm-glass: it is there only while a storm makes it active, and holds its small cloud up for as long
-        foreach (var v in _nodes.Values) if (v.Visual is ThundernitFx thundernite) { thundernite.Present = v.Active; thundernite.CloudForce = 1; }
+        // Holystone likewise is there only while a peaceful Mass makes it active
+        foreach (var v in _nodes.Values)
+            if (v.Visual is ThundernitFx thundernite) { thundernite.Present = v.Active; thundernite.CloudForce = 1; }
+            else if (v.Visual is HolystoneFx) v.Visual.Visible = v.Active;
         _near = null;
         if (_nodes.Count == 0 || _ctx.Me == null || _ctx.Dead || _ctx.Driving) return;
         var at = _ctx.Me.GlobalPosition;

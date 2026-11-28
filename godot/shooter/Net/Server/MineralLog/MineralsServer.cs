@@ -37,7 +37,7 @@ internal sealed class MineralsServer
     /// <param name="drops">The drops that already lie in the world (a drop cannot come before the nodes, but never lose one).</param>
     /// <param name="statics">The static nodes of the map (mineral_nodes.json, set in the editor's edits).</param>
     /// <param name="storm">A thunderstorm is on (<see cref="Drycastle.Shooter.Net.Server.Weather.WeatherServer.Storm"/>): Thundernite's rule.</param>
-    /// <param name="holyMassPeaceful">A Holy Mass was completed with no pastor killed, within holystone_seconds (60 min), and this round has not ended nor a new Mass begun (Holystone's rule, <see cref="HolyMassEvent.Peaceful"/>).</param>
+    /// <param name="holyMassPeaceful">A Holy Mass was completed with no pastor killed, within holystone_seconds (60 s), and this round has not ended nor a new Mass begun (Holystone's rule, <see cref="HolyMassEvent.Peaceful"/>).</param>
     public MineralsServer(ServerContext ctx, IProgressionStore? store, Func<IReadOnlyList<MineralDrop>> drops, Func<IReadOnlyList<MineralNodeSpec>> statics, Func<bool> holyMassPeaceful, Func<bool> storm)
     {
         _ctx = ctx; _store = store; _drops = drops; _statics = statics; _holyMassPeaceful = holyMassPeaceful; _storm = storm;

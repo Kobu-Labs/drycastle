@@ -93,7 +93,7 @@ public sealed class HolyMassEvent
     public int PastorKills { get; private set; }
     /// <summary>
     /// The last Mass was completed with no pastor killed (not before the Completed phase, not after it): Holystone's rule (GLOSSARY "Mineral node"). It outlives the event's end (Idle) and holds for
-    /// <see cref="MassConfig.HolystoneSeconds"/> (60 min) or until the next Mass starts its Gather, a pastor is killed, the Mass is void, or <see cref="Forget"/> (the round is over).
+    /// <see cref="MassConfig.HolystoneSeconds"/> (60 s) or until the next Mass starts its Gather, a pastor is killed, the Mass is void, or <see cref="Forget"/> (the round is over).
     /// </summary>
     public bool Peaceful => _peaceful.Running;
     Countdown _peaceful;
