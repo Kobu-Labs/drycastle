@@ -53,9 +53,12 @@ public partial class LauncherApp : Control
         bg.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         AddChild(bg);
 
-        var center = new CenterContainer();
-        center.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        AddChild(center);
+        // a window shorter than the panel (a small screen, a big UI scale, the settings) scrolls, the focused control kept in view; a taller one centres it
+        var scroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, FollowFocus = true };
+        scroll.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        AddChild(scroll);
+        var center = new CenterContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ExpandFill };
+        scroll.AddChild(center);
         var panel = new PanelContainer { CustomMinimumSize = new Vector2(LauncherTheme.Space * 64, 0) };
         center.AddChild(panel);
         var col = new VBoxContainer();
@@ -112,30 +115,29 @@ public partial class LauncherApp : Control
         box.AddThemeConstantOverride("separation", LauncherTheme.Space * 2);
         box.AddChild(new Label { Text = S.T("settings"), ThemeTypeVariation = "Head", HorizontalAlignment = HorizontalAlignment.Center });
 
-        box.AddChild(new Label { Text = S.T("set_channel"), ThemeTypeVariation = "Dim" });
         _channel = new OptionButton { CustomMinimumSize = new Vector2(0, LauncherTheme.ButtonHeight), FitToLongestItem = true };
         _channel.AddItem(S.T("channel_stable"));
         _channel.AddItem(S.T("channel_dev"));
         _channel.ItemSelected += _ => OnSettingsChanged();
-        box.AddChild(_channel);
+        box.AddChild(Field("set_channel", _channel));
 
         _auto = new CheckBox { Text = S.T("set_auto"), CustomMinimumSize = new Vector2(0, LauncherTheme.ButtonHeight) };
         _auto.Toggled += _ => OnSettingsChanged();
         box.AddChild(_auto);
 
-        box.AddChild(new Label { Text = S.T("set_scale"), ThemeTypeVariation = "Dim" });
         _scale = new OptionButton { CustomMinimumSize = new Vector2(0, LauncherTheme.ButtonHeight) };
         foreach (var s in Scales) _scale.AddItem($"{s} %");
         _scale.ItemSelected += _ => OnSettingsChanged();
-        box.AddChild(_scale);
+        box.AddChild(Field("set_scale", _scale));
 
-        box.AddChild(new Label { Text = S.T("set_pack"), ThemeTypeVariation = "Dim" });
         _pack = new LineEdit { CustomMinimumSize = new Vector2(0, LauncherTheme.ButtonHeight), Secret = true, PlaceholderText = S.T("set_pack_placeholder"), SelectAllOnFocus = true };
         _pack.TextChanged += _ => OnSettingsChanged();
-        box.AddChild(_pack);
+        _pack.TextSubmitted += _ => { if (Dirty) ApplySettings(); }; // Enter applies: the Apply button may be below a short window's edge
         _packShow = new CheckBox { Text = S.T("set_pack_show"), CustomMinimumSize = new Vector2(0, LauncherTheme.ButtonHeight) };
         _packShow.Toggled += on => _pack.Secret = !on;
-        box.AddChild(_packShow);
+        var pack = Field("set_pack", _pack);
+        pack.AddChild(_packShow);
+        box.AddChild(pack);
 
         _dirtyNote = new Label { ThemeTypeVariation = "Small", HorizontalAlignment = HorizontalAlignment.Center, Visible = false, Text = S.T("unsaved") };
         box.AddChild(_dirtyNote);
@@ -152,6 +154,16 @@ public partial class LauncherApp : Control
         back.Pressed += CloseSettings;
         box.AddChild(back);
         return box;
+    }
+
+    /// <summary>A setting's label with its control right under it, closer together than the settings are to each other.</summary>
+    static VBoxContainer Field(string labelKey, Control control)
+    {
+        var f = new VBoxContainer();
+        f.AddThemeConstantOverride("separation", LauncherTheme.Space / 2);
+        f.AddChild(new Label { Text = S.T(labelKey), ThemeTypeVariation = "Dim" });
+        f.AddChild(control);
+        return f;
     }
 
     // ---- settings ----
