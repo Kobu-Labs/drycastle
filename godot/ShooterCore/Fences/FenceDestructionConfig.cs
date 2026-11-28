@@ -49,7 +49,7 @@ public sealed record FenceDestructionConfig : IVersioned
             _byKind[(int)t] = d;
         }
         if (!(Blast.RadiusShare >= 0) || Blast.Damage < 0) throw new DataFileException($"{f}: blast numbers must not be negative");
-        if (!(Ram.MinSpeed > 0) || !(Ram.MomentumPerHp > 0) || !(Ram.ProbeM > 0)) throw new DataFileException($"{f}: ram numbers must be positive");
+        if (!(Ram.MinSpeed > 0) || !(Ram.ProbeM > 0)) throw new DataFileException($"{f}: ram numbers must be positive");
         if (Debris.MaxBodies < 0 || !(Debris.MaxDistanceM >= 0) || !(Debris.FadeAfterS >= 0) || !(Debris.FadeS >= 0) || Debris.StayCap < 0 || !(Debris.PushSpeed >= 0))
             throw new DataFileException($"{f}: debris numbers must not be negative");
         return this;
@@ -78,8 +78,6 @@ public sealed record FenceRamConfig
     public bool Enabled { get; init; } = true;
     /// <summary>Speed a thin fence takes from the vehicle in one tick (m/s) from which it is a ram.</summary>
     public float MinSpeed { get; init; } = 2.0f;
-    /// <summary>Momentum (kg m/s) that one hit point of a piece takes.</summary>
-    public float MomentumPerHp { get; init; } = 2.0f;
     /// <summary>How far ahead of the stopped vehicle's box pieces are looked for (metres).</summary>
     public float ProbeM { get; init; } = 0.5f;
 }

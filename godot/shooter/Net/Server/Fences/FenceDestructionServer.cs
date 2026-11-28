@@ -127,8 +127,7 @@ internal sealed class FenceDestructionServer
     /// A ground vehicle this tick (docs/fence-destruction.md F6), called for every one, moving or not. The village's thin fences are not solid, so a vehicle drives into them
     /// without losing speed: it is its own speed that counts, or, where they are solid and it stopped on one, the speed it lost (<see cref="ServerCar.LastImpact"/>, along
     /// <see cref="ServerCar.LastImpactVelocity"/>). Below <c>ram.min_speed</c>, or no standing piece its box touches shifted <c>ram.probe_m</c> along that velocity: null.
-    /// The pieces cost <c>momentum_per_hp</c> times their hit points; its momentum above that: they all break and it goes on slowed by what they cost. Less: each takes its
-    /// share of the momentum as damage and the vehicle stops. Returns the speed a stop on a solid fence cost when it went through (its crash), else null.
+    /// No resistance: every piece it touches breaks and it goes on at full speed (a solid fence's stop is undone, no crash). Always null.
     /// </summary>
     public float? Drive(ServerCar car)
     {
@@ -145,24 +144,11 @@ internal sealed class FenceDestructionServer
         _touched.Clear();
         FenceRules.RamPieces(_sections, _index!, _state, box, dir, rc.ProbeM, _touched);
         if (_touched.Count == 0) return null;
-        var cost = 0f;
-        foreach (var (sec, piece) in _touched) cost += _state.Hp(sec, piece) * rc.MomentumPerHp;
-        var mass = car.BumpBody().Mass;
-        var lost = impact ? car.LastImpact : speed; // not solid: stopping would take all of its speed
-        var outcome = HouseRam.Decide(cost, mass, lost, speed);
         var push = new NVec2(dir.X, dir.Z) * speed;
-        if (!outcome.Through)
-        {
-            var share = mass * lost / Math.Max(cost, 1e-3f); // of every hit point: the momentum over the cost
-            foreach (var (sec, piece) in _touched)
-                if (_state.Damage(sec, piece, Math.Max(1, (int)(_state.Hp(sec, piece) * share)))) Broke(sec, piece, push);
-            if (!impact) car.Rammed(System.Numerics.Vector3.Zero); // a fence that is not solid stops it as a solid one would
-            return null;
-        }
         foreach (var (sec, piece) in _touched)
             if (_state.Damage(sec, piece, _state.Hp(sec, piece))) Broke(sec, piece, push);
-        car.Rammed(v * (outcome.SpeedKept / speed));
-        return impact ? outcome.SpeedLost : null;
+        if (impact) car.Rammed(v); // a solid fence stopped it: it goes on as if none were there
+        return null;
     }
 
     /// <summary>Piece <paramref name="piece"/> of <paramref name="section"/> broke with the push velocity <paramref name="push"/> (flat, m/s): batched for the end of the tick.</summary>

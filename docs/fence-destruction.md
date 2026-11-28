@@ -14,7 +14,7 @@ Status: built 2026-11-27 (map 0.16.0, protocol 88; posts break, map 0.16.1), not
 | F3 | **What damages what.** Bullets, pellets and vehicle gun rounds: thin fences only (masonry ignores small arms), every standing piece the round's path crosses (`FenceRules.PathPieces`; a round that stopped on a solid one is followed past the near face). Blasts: every type. Vehicles: every type (walls by HouseRam, unchanged; thin fences by F6). Players on foot: nothing. |
 | F4 | **Strength per type** (fence_destruction.json for thin, house_destruction.json materials for walls): plain and picket 100 hp a piece, a round does 50 (2 rounds); wire 100 hp, a round does 20 (5 rounds). Walls: concrete resist 2.0 (an RPG's 2 m carve is a 1 m hole), brick 2.6, stone 3.2. Starting values, tuned in play. |
 | F5 | **Nothing vanishes.** A broken piece falls as a cosmetic body (with the posts that break with it) on every client (tips over, lies, fades or stays with the house rubble mode `/rubble`). A wall's fallen parts are house debris. A joiner sees what is broken, not the bodies. |
-| F6 | **Driving into a thin fence.** Every ground vehicle every tick (`FenceDestructionServer.Drive`): at `ram.min_speed` (2 m/s) or more (its own speed; where fences are solid and it stopped at one, the speed it lost), the standing pieces its box touches (shifted `probe_m` along its velocity) cost `momentum_per_hp` times their hit points. Momentum (mass times that speed) above the cost: they all break, it goes on slowed by cost / mass (HouseRam.Decide). Less: each takes its share of the momentum as damage and the vehicle stops. A car (1200 kg) goes through a picket fence from about 10 km/h. |
+| F6 | **Driving into a thin fence.** Every ground vehicle every tick (`FenceDestructionServer.Drive`): at `ram.min_speed` (2 m/s) or more (its own speed; where fences are solid and it stopped at one, the speed it lost), every standing piece its box touches (shifted `probe_m` along its velocity) breaks. **No resistance**: it goes on at full speed (a solid fence's stop is undone, no crash damage), any kind (plain, picket, wire). |
 | F7 | **Collision follows.** A thin fence's collider is its node's original trimesh until a piece of the node breaks; then the node's trimesh is rebuilt from the standing runs of all its thin sections (closed boxes). Server and every client build the same. A wall's collider is house destruction's (voxel columns). |
 | F8 | **Round only.** A new round makes every fence whole. No respawn within a round. No nav re-bake (bots keep the baked nav). |
 | F9 | **Server-authoritative.** Hit points live on the server only. The server sends which pieces broke (and a push for the falling bodies); clients never decide a break. |
@@ -160,7 +160,7 @@ Reliable, ordered. Kinds **224 FenceBreak**, **225 FenceSync** (224-229 belong t
     "wire":   { "piece_hp": 100, "bullet_damage": 20 }
   },
   "blast": { "radius_share": 1.0, "damage": 400 },
-  "ram": { "enabled": true, "min_speed": 2.0, "momentum_per_hp": 2.0, "probe_m": 0.5 },
+  "ram": { "enabled": true, "min_speed": 2.0, "probe_m": 0.5 },
   "debris": { "max_bodies": 96, "max_distance_m": 120, "fade_after_s": 20, "fade_s": 2, "stay_cap": 3000, "push_speed": 2.5 }
 }
 ```

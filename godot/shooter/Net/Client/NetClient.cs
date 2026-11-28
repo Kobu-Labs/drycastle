@@ -684,6 +684,7 @@ public partial class NetClient : Node
         Ctx.Viewmodel.Create();
         tw = Dev.LoadFrameProbe.Part("welcome: viewmodel", tw);
         if (!Bot && ShotFx.Enabled) GlassFx.WarmUp(Ctx.Me.Camera); // the glass shaders compile now, not at the first crack
+        if (!Bot) _weather.WarmUp(Ctx.Me.Camera); // and the rain's, not at the first storm
         tw = Dev.LoadFrameProbe.Part("welcome: glass warm-up", tw);
         if (WeaponsBot != "" || CarBot != "" || _fxDemo.Mode.StartsWith("vehicle:")) SmokeArena.AddColliders(World);
         if (Bot) Ctx.Me.InputOverride = new MoveInput { SpeedScale = 1 };
