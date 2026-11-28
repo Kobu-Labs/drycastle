@@ -90,7 +90,7 @@ public class OpenWorldTests
     public void TheModeTravelsOnTheWire()
     {
         var bytes = MatchCodec.Encode(new MatchStateMsg(MatchPhase.Running, 0, Array.Empty<ushort>(),
-            new[] { new ScoreRow(1, "a", 0, 0, 0, Squad: 4), new ScoreRow(2, "b", 0, 0, 0, Squad: 4), new ScoreRow(3, "c", 0, 0, 0) }, MatchMode.OpenWorld, 0, 0, new[] { new SquadName(4, "Foxes", 1) }));
+            new[] { new ScoreRow(1, "a", 0, 0, 0, Squad: 4), new ScoreRow(2, "b", 0, 0, 0, Squad: 4), new ScoreRow(3, "c", 0, 0, 0) }, MatchMode.OpenWorld, 0, 0, new[] { new SquadName(4, "Foxes") }));
         var c = new ClientMatchState();
         c.Apply(Drycastle.ShooterCore.Net.EventKind.MatchState, bytes, 0);
         Assert.Equal(MatchMode.OpenWorld, c.Mode);
