@@ -292,6 +292,7 @@ public partial class NetClient : Node
 
     public override void _Ready()
     {
+        App.Exiting += _server.Disconnect; // quitting ends the process without _ExitTree: the server hears the leave now
         if (Token.Length == 0) Token = Guid.NewGuid().ToString();
         if (KeepEventLogs) Ctx.Logs = _logs;
         Items = new ItemsClient(Ctx, ItemData, OwnFigures);
@@ -386,6 +387,7 @@ public partial class NetClient : Node
 
     public override void _ExitTree()
     {
+        App.Exiting -= _server.Disconnect;
         _session.Close();
         _server.Destroy();
         FreeOwned(); // also when the client leaves without Teardown

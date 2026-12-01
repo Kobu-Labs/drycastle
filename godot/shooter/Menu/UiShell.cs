@@ -70,11 +70,6 @@ public partial class UiShell : CanvasLayer
         TreeExiting += () => { GameSettings.Changed -= Relayout; GetTree().NodeAdded -= WireSounds; if (Instance == this) Instance = null; };
     }
 
-    public override void _Notification(int what)
-    {
-        if (what == NotificationWMCloseRequest) GameSettings.SaveWindowSize();
-    }
-
     /// <summary>UI sounds for every menu control as it is added: hover (mouse, or keyboard focus move), press (accept for primary buttons, click otherwise). Back and error come from Pop and Toast.</summary>
     void WireSounds(Node n)
     {
