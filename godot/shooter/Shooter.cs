@@ -111,6 +111,7 @@ public partial class Shooter : Node3D
 
     public override void _Notification(int what)
     {
+        if (what == NotificationWMCloseRequest && _shell != null) { App.Quit(this); return; } // window close = menu Quit (#508)
         if (what == NotificationApplicationFocusOut) _focused = false;
         else if (what == NotificationApplicationFocusIn) _focused = true;
         if (!_capFps) return;
@@ -229,6 +230,7 @@ public partial class Shooter : Node3D
             BackHandler = () => (_client?.Chat.Close() ?? false) || (_client?.Screens.CloseEquipment() ?? false) || (_client?.Screens.CloseHuntersLog() ?? false) || (_client?.Screens.CloseMineralLog() ?? false) || (_client?.Screens.CloseTacticalMap() ?? false), // Esc closes the chat box, then the Equipment screen, the Hunter's Log (another player's log first goes up to My Log), then the tactical map, before it opens Pause
         };
         AddChild(_shell);
+        GetTree().AutoAcceptQuit = false; // window close goes through App.Quit (_Notification)
         GD.Print("SHOOTER_MENU role=client");
         if (global::Drycastle.MapLoader.Core.LoadTimers.Enabled) AddChild(new LoadFrameProbe()); // the join-time frame log
         _ = MapLoad(); // the map loads behind the menu
