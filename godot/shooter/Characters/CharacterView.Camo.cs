@@ -401,7 +401,7 @@ public sealed partial class CharacterView
             foreach (var side in new[] { -1f, 1f })
             {
                 var at = new Vector3(plate.GetCenter().X + side * plate.Size.X * 0.2f, plate.GetCenter().Y + plate.Size.Y * 0.08f, plate.End.Z + 0.005f);
-                carrier.AddChild(new MeshInstance3D { Mesh = eye, MaterialOverride = dark, Transform = toHead * new Transform3D(Basis.Identity, at) });
+                carrier.AddChild(new MeshInstance3D { Mesh = eye, MaterialOverride = dark, Transform = toHead * new Transform3D(Basis.Identity, at), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off }); // a 2 cm box on the face casts no shadow worth a shadow pass draw
             }
         sk.AddChild(carrier);
         _eyes = carrier;

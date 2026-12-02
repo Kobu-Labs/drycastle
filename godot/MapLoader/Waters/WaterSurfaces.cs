@@ -20,6 +20,7 @@ public partial class WaterSurfaces : Node3D
     readonly List<(ShaderMaterial Mat, WaterBody Body)> _surfaces = new();
     /// <summary>The wave_amp each material has now, so it is set only when it moved (a body's calm eases while it freezes).</summary>
     float[] _amps = [];
+    static readonly StringName WaveTime = "wave_time", WaveAmp = "wave_amp"; // StringName once: set every frame, a string would be converted each call
 
     /// <summary>Whether reduce motion is on: freezes the waves and normal maps. The shooter points this at its settings; the viewer leaves it off.</summary>
     public static Func<bool> ReduceMotion { get; set; } = () => false;
@@ -92,11 +93,11 @@ public partial class WaterSurfaces : Node3D
         for (var i = 0; i < _surfaces.Count; i++)
         {
             var (mat, body) = _surfaces[i];
-            mat.SetShaderParameter("wave_time", t);
+            mat.SetShaderParameter(WaveTime, t);
             var amp = WaterPalettes.WaveAmplitude(body); // eased to 0 while the body wears ice (docs/ice.md): a crest never pokes through the slab
             if (amp == _amps[i]) continue;
             _amps[i] = amp;
-            mat.SetShaderParameter("wave_amp", amp);
+            mat.SetShaderParameter(WaveAmp, amp);
         }
     }
 

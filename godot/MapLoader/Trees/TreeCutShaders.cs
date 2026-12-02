@@ -11,7 +11,7 @@ namespace Drycastle.MapLoader.Trees;
 /// </summary>
 static class TreeCutShaders
 {
-    const string Param = "tree_cut", UnderParam = "tree_cut_under", FarParam = "tree_cut_far";
+    static readonly StringName Param = "tree_cut", UnderParam = "tree_cut_under", FarParam = "tree_cut_far"; // StringName once: set every frame, a string would be converted each call
     static readonly Vector4 FarOff = new(-1, 0, -1, 0);
     static readonly Vector4 Off = new(0, 0, -1, 0);
     static bool _added;

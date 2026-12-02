@@ -58,7 +58,7 @@ public sealed partial class BloodstoneFx : CrystalFx
     {
         var f = (float)(Time * P.F("bpm", 60f) / 60.0 % 1.0);
         var beat = Mathf.Exp(-f * 9f) + (f > 0.28f ? 0.6f * Mathf.Exp(-(f - 0.28f) * 11f) : 0f);
-        _crystal.SetShaderParameter("glow", P.F("base_glow", 0.3f) + beat * P.F("glow_pulse", 1.2f));
+        _crystal.SetShaderParameter(GlowParam, P.F("base_glow", 0.3f) + beat * P.F("glow_pulse", 1.2f));
         _light.LightEnergy = P.F("light_base", 0.35f) + beat * P.F("light_pulse", 1.1f);
         _drips.Update(Time, _from, Math.Clamp(P.I("drip_count", 2), 0, 4), P.F("drip_interval", 6f), P.F("drip_size", 0.007f));
     }
