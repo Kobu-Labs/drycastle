@@ -292,6 +292,14 @@ _Avoid_: lay down, crawl
 A lake, pond or river area from the map pipeline (`water.json`), with a surface height and a bed under it (see Bed). Its depth varies across the body. In deep water the shooter floats at the surface and swims; in shallow water it wades; the amphibious transport floats on it.
 _Avoid_: pond (alone), lake (alone), pool
 
+**Ice sheet**:
+The ice of every water body, built at run time (never stored in the map) from the body's outline and depth grid: a layer of 0.25 m cells from 0.15 m below the water surface to 0.10 m above it, only where the water is at least 0.25 m deep, cut into fixed 64 m tiles. It is the voxel grid of house destruction (blasts carve it, no support pass), and where a cell is whole the ground there is the ice's top and not water. It forms while it snows (Open, Freezing, Frozen) and goes by Thaw. docs/ice.md, ADR 0048.
+_Avoid_: frozen water (the water body itself does not change), ice layer
+
+**Thaw**:
+The ice sheet melting when the snow stops, over 3 to 5 minutes, as a pure function of a seed and the holes at its start: a cell melts at its distance to the nearest seed cell or hole, times a step, plus a little noise. Every peer computes the same order, so only its start is sent. Snow coming back mid-thaw makes the ice whole again.
+_Avoid_: melt (alone), defrost
+
 **Bed**:
 The ground under a water body, carved into the terrain so walking, wading and the visible bottom agree. Its depth varies across the body (a per-body depth grid in `water.json`), and depth at a point is the surface minus the bed there.
 _Avoid_: riverbed (alone), floor, bottom
@@ -360,12 +368,16 @@ A value from the day clock that drives street lamp light, headlight and window g
 _Avoid_: darkness, night mode
 
 **Weather**:
-The sky's state, owned by the server (`WeatherMachine`, #230): clear or a Thunderstorm, changing by itself on the `storm` numbers of `environment.json`, and for an admin with `/weather storm` or `/weather clear`. Everyone gets the phase when it changes and at join (`WeatherState`). Nothing else changes with it yet (no rain, wind or damage).
+The sky's state, owned by the server (`WeatherMachine`, #230, #510): clear, a Thunderstorm or Snow. Clear lasts a random `every_minutes` (20 to 40), then one weather of the **weather table** (`weather.table` in `environment.json`) is picked by weight, lasts its own `lasting_minutes`, and clear comes back; one weather never follows another directly. A table row has an `id` (a `WeatherPhase`), a `weight` (storm 3, snow 1, so snow comes about a third as often as a storm), its `lasting_minutes`, its `fade_seconds` and the numbers only it reads; a new weather is a new row. An admin forces any with `/weather storm`, `/weather snow` or `/weather clear`. Everyone gets the phase when it changes and at join (`WeatherState`, protocol 91).
 _Avoid_: climate, season
 
 **Thunderstorm**:
-The Weather's one bad phase. Clear sky lasts a random `every_minutes` (20 to 40), then a storm a random `lasting_minutes` (4 to 7). While it lasts, a lightning strike comes every `strike_seconds` (5 to 18) at a random bearing and a distance of `strike_distance_m` (150 to 1500) from the player, and is told to everyone (`Lightning`): the client flashes the sky and plays the thunder after distance / 343 s, quieter the farther it was. Nothing is hit. The client's sky darkens over `fade_seconds` (sun and moon dim, grey sky, more fog) and clears the same way; rain falls round the camera and its loop plays (quieter and muffled indoors), the thunder is a close crack under 400 m and a rumble beyond. It is what makes Thundernite active (`MineralWorld.Storm`), and the Thundernite crystal is there only while it lasts, holding its small cloud and rain up (`ThundernitFx.CloudForce`, `Present`); outside a storm it is not drawn.
+The Weather's first bad phase (table weight 3). Lasts a random `lasting_minutes` (4 to 7). While it lasts, a lightning strike comes every `strike_seconds` (5 to 18) at a random bearing and a distance of `strike_distance_m` (150 to 1500) from the player, and is told to everyone (`Lightning`): the client flashes the sky and plays the thunder after distance / 343 s, quieter the farther it was. Nothing is hit. The client's sky darkens over `fade_seconds` (sun and moon dim, grey sky, more fog) and clears the same way; rain falls round the camera and its loop plays (quieter and muffled indoors), the thunder is a close crack under 400 m and a rumble beyond. It is what makes Thundernite active (`MineralWorld.Storm`), and the Thundernite crystal is there only while it lasts, holding its small cloud and rain up (`ThundernitFx.CloudForce`, `Present`); outside a storm it is not drawn.
 _Avoid_: rain, lightning storm
+
+**Snow**:
+The Weather's second bad phase (table weight 1, about three times rarer than a Thunderstorm). Lasts a random `lasting_minutes` (5 to 8). No lightning. The client's sky turns a lighter overcast than the storm's (`SnowSky`: pale grey, soft light, a little fog), flakes drift down slowly round the camera (`flake_amount`, none in a bunker or the garage) and a wind loop plays (quieter and muffled indoors). It is exposed to the world rules as `MineralWorld.Snow`, for Frostbite; no ground snow cover yet.
+_Avoid_: blizzard, winter
 
 **Aircraft**:
 A killstreak's flying entity that circles the map at a set altitude and radius: the attack helicopter, the helicopter helper, the AC-130 gunship and the UAV. Nobody boards or flies it; its owner only works its guns (the UAV has none). It is replicated as one world entity type. It has hit points (600 for the helicopter, 1500 for the gunship, 200 for the UAV) and can be shot down by flak, the Lock-on launcher and any other anti-aircraft (ADR 0005, ADR 0031): its streak then ends and the owner is released from the gun. The utility helicopter is not an aircraft: it is a vehicle, but the Lock-on launcher locks it like one while it is flown (ADR 0031).
@@ -816,6 +828,18 @@ _Avoid_: collection, bestiary
 **Hunt rarity**:
 How rare a Hunt's weight is for its exact species and look: gold (the heaviest 5 %), silver (10 %), bronze (20 %) or common, read from the weight distribution itself (`HuntRarity`), never counted from the stored hunts. A Life List tile carries the rarest one its owner has hunted, shown as the plaque's rim, a medal and the tier in words. A Mystery creature has none.
 _Avoid_: quality, grade, trophy class
+
+**Soccer event**:
+A match of Footballers on the Pitch: two teams of five and a keeper, a ball, a clock and a score. A goal counts for the team attacking that goal, whoever scored it. A goal whose last touch was a player's (a shot, a vehicle) may leave Futbalitrine in the goal. There is no win; the Event ends at full time, when the winners celebrate and the losers collapse (a draw: everyone stands). If every Footballer is killed, it is cancelled silently.
+_Avoid_: football match, soccer game, minigame
+
+**Pitch**:
+The soccer field of the Soccer event: a flat rectangle with a goal at each end.
+_Avoid_: field, playground, ihrisko
+
+**Footballer**:
+A villager playing in the Soccer event: on a team, with a role (keeper, defender, midfielder, forward) and its own skill, which sets how often its passes, shots, traps and tackles go wrong. It ignores combat and dies to any hit. A Footballer's kick never scores for players. Not a Citizen of the Mass.
+_Avoid_: NPC, player (players are people), soccer citizen
 
 **Collection tier**:
 The highest Hunt rarity tier (bronze, silver, gold) at which a player has every Index species: each species' rarest Hunt is at that tier or better (the Life List tile's rim). Mystery creatures do not count. Tiers stack (gold counts as silver and bronze) and, once reached, stay (a new Index species takes none back). A tier unlocks what carries its `reward_tier`, as unlock rows on the Profile: silver, the hunting rifle (a primary weapon, locked in the loadout editor until then); bronze, the hunting binoculars (an item that replaces the standard pair from the next spawn: narrower view, 4° against 9°, and the mark key (Q, rebindable `binoculars_mark`) while raised highlights the animal under the middle of the view for 30 s, through walls, for its watcher only). A weapon or item is checked against the tier at each Hunt and at join. Rules are in `HuntBook.CollectionTier` (ShooterCore); the server grants on a Hunt and on join.

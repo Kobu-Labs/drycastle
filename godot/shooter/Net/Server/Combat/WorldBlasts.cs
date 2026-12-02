@@ -17,6 +17,9 @@ internal sealed class WorldBlasts
     readonly HouseDestructionServer _houses;
     readonly FenceDestructionServer _fences;
 
+    /// <summary>What a blast pushes besides (the soccer ball): its centre and radius.</summary>
+    public Action<System.Numerics.Vector3, float>? Pushed { get; set; }
+
     public WorldBlasts(GlassServer glass, HouseDestructionServer houses, FenceDestructionServer fences)
     {
         _glass = glass; _houses = houses; _fences = fences;
@@ -28,6 +31,7 @@ internal sealed class WorldBlasts
         _glass.Blast(at, splashRadius, glassDamage);
         _houses.Blast(at, splashRadius, source);
         _fences.Blast(at, splashRadius);
+        Pushed?.Invoke(new System.Numerics.Vector3(at.X, at.Y, at.Z), splashRadius);
     }
 
     /// <summary>The houses and the thin fences, for a blast that leaves glass alone.</summary>
@@ -35,5 +39,6 @@ internal sealed class WorldBlasts
     {
         _houses.Blast(at, splashRadius, source);
         _fences.Blast(at, splashRadius);
+        Pushed?.Invoke(new System.Numerics.Vector3(at.X, at.Y, at.Z), splashRadius);
     }
 }

@@ -5,6 +5,7 @@ using Drycastle.ShooterCore.Mining;
 using Drycastle.ShooterCore.Churches;
 using Drycastle.ShooterCore.Plantation;
 using Drycastle.ShooterCore.Scenery;
+using Drycastle.ShooterCore.Soccer;
 using NVec3 = System.Numerics.Vector3;
 
 namespace Drycastle.Shooter.Net.Server.Terrain;
@@ -55,6 +56,10 @@ internal sealed class MapAreas
     }
 
     /// <summary>The static mineral nodes of the map (mineral_nodes.json), in Godot ground axes. None without a map or the file; a broken file counts as none.</summary>
+    /// <summary>The soccer pitches the map names (soccer_pitch.json, edits.json soccer_pitches); the Soccer event plays on the first.</summary>
+    public IReadOnlyList<Pitch> SoccerPitches => _soccerPitches ??= SoccerPitchFile.FromJsonOrEmpty(_map?.SoccerPitchJson, m => GD.PrintErr($"server: {m}"));
+    IReadOnlyList<Pitch>? _soccerPitches;
+
     public IReadOnlyList<MineralNodeSpec> MineralNodes =>
         _mineralNodes ??= MineralNodeFile.FromJsonOrEmpty(_map?.MineralNodesJson, m => GD.PrintErr($"server: {m}; there are no static mineral nodes"));
 

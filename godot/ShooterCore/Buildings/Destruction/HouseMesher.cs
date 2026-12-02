@@ -193,7 +193,7 @@ public static class HouseMesher
     /// Greedy faces of a scratch volume (codes as in <see cref="Fill"/>): a face wherever the neighbour is not solid (outside the volume counts as not
     /// solid; with edgeFaces off, no faces there). Only the cells of the region [lo, hi) are meshed; the cells next to it that are read must be filled too.
     /// </summary>
-    static void Greedy(byte[] vol, int nx, int ny, int nz, int lx, int ly, int lz, int hx, int hy, int hz, Vector3 offset, List<Quad> into, bool edgeFaces = true)
+    internal static void Greedy(byte[] vol, int nx, int ny, int nz, int lx, int ly, int lz, int hx, int hy, int hz, Vector3 offset, List<Quad> into, bool edgeFaces = true)
     {
         Span<int> size = [nx, ny, nz];
         Span<int> stride = [1, nx, nx * ny];

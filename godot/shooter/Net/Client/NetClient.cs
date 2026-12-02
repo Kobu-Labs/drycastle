@@ -20,6 +20,7 @@ using Drycastle.Shooter.Net.Client.Parish;
 using Drycastle.Shooter.Net.Client.Peers;
 using Drycastle.Shooter.Net.Client.Seating;
 using Drycastle.Shooter.Net.Client.Shooting;
+using Drycastle.Shooter.Net.Client.Soccer;
 using Drycastle.Shooter.Net.Client.Streaks;
 using Drycastle.Shooter.Net.Client.Village;
 using Drycastle.Shooter.Net.Server;
@@ -174,6 +175,7 @@ public partial class NetClient : Node
     readonly ImpactsClient _impacts;
     MassClient _mass = null!;
     CitizensClient _citizens = null!;
+    SoccerClient _soccer = null!;
     StatusClient _status = null!;
     ThievesClient _thieves = null!;
     /// <summary>The own high's nausea and cigarette (the Equipment screen asks whether the player is high).</summary>
@@ -214,6 +216,8 @@ public partial class NetClient : Node
     public DemonFile DemonData = new();
     /// <summary>scud.json, replaced by the host with the file's.</summary>
     public ScudFile Scud = ScudFile.Default;
+    /// <summary>soccer.json's shirt colours (#509).</summary>
+    public Drycastle.ShooterCore.Soccer.SoccerKits SoccerKits = new();
     AircraftClient _aircraftClient = null!;
     readonly EnemyChestPoints _markers;
     readonly WaterClient _water;
@@ -222,8 +226,8 @@ public partial class NetClient : Node
     CropCrushClient _crush = null!;
     /// <summary>glass.json (set by the host); the defaults when it sets none.</summary>
     public GlassConfig GlassData = new();
-    /// <summary>environment.json <c>storm</c> (set by the host): the rain's amount and level on the client.</summary>
-    public StormLook StormData = new();
+    /// <summary>environment.json <c>weather</c> (set by the host): the rain's and the snow's amount and level on the client.</summary>
+    public WeatherLook WeatherData = new();
     MineralsClient _minerals = null!;
     WeatherClient _weather = null!;
     HuntsClient _hunts = null!;
@@ -300,6 +304,7 @@ public partial class NetClient : Node
         _mass = new MassClient(Ctx, HolyMassData, _prediction.Drop);
         Ctx.View.MassSeated = () => _mass.Seated;
         _citizens = new CitizensClient(Ctx, HolyMassData, _mass);
+        _soccer = new SoccerClient(Ctx, HolyMassData, SoccerKits);
         _status = new StatusClient(Ctx, Plantation);
         Ctx.Remotes.Appeared += (id, _) => _status.SyncFx(id);
         High = new HighClient(Ctx, _status, Plantation, () => Mode, () => OwnSpawned);
@@ -307,7 +312,7 @@ public partial class NetClient : Node
         Chat = new ChatClient(Ctx, ItemData, CompanionData, Squads);
         TeamAdmin = new TeamsClient(Ctx, Chat);
         _minerals = new MineralsClient(Ctx);
-        _weather = new WeatherClient(Ctx, StormData);
+        _weather = new WeatherClient(Ctx, WeatherData);
         Loadouts = new LoadoutClient(Ctx, PerkData, Chat);
         _streaks = new KillstreaksClient(Ctx, Loadouts);
         _streaks.Used += id => _missile.OnStreakUsed(id);
@@ -428,6 +433,7 @@ public partial class NetClient : Node
         _animals.Clear(); // the nodes are under Owned
         _poop.Reset();
         _citizens.Reset();
+        _soccer.Reset();
         _impacts.Reset();
     }
 
@@ -546,7 +552,7 @@ public partial class NetClient : Node
         _groundItems.Render();
         _crates.Render();
         _minerals.Render();
-        _weather.Render(); // the rain round the camera and its sound
+        _weather.Render(); // the rain and the snow round the camera and their sound
         _turrets.Render();
     }
 
@@ -565,6 +571,8 @@ public partial class NetClient : Node
         t = ClientProf.Lap(ClientProf.S.Creatures, t);
         _citizens.Render();
         t = ClientProf.Lap(ClientProf.S.CreaturesCitizens, t);
+        _soccer.Render();
+        t = ClientProf.Lap(ClientProf.S.Creatures, t);
         _thieves.Render(delta);
         t = ClientProf.Lap(ClientProf.S.CreaturesGang, t);
         _demon.Render();
@@ -760,6 +768,7 @@ public partial class NetClient : Node
         _rozhlas.OnEvent(kind, payload); // the village loudspeaker's phase, broadcast and offset
         _mass.OnEvent(kind, payload); // the Holy Mass: chant, bells, the player's seat, the blessing
         _demon.OnEvent(kind, payload); // the demon: fireballs, the curse
+        _soccer.OnEvent(kind, payload); // the Soccer event: the scoreboard, the whistles and the kicks
         _hunts.OnEvent(kind, payload); // the Hunter's Log: answers and announcements (#336)
         _animals.OnPhoenixEvent(kind, payload); // the Phoenix's fall: a flash and the crash site's warning light
         _minerals.OnEvent(kind, payload); // the mineral nodes and the player's finds (#401)

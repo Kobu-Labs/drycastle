@@ -225,7 +225,7 @@ public sealed partial class IntelScreenView : PanelContainer
 }
 
 /// <summary>
-/// An event's emblem, drawn as shapes (so it needs no icon file): a hazard triangle for any kind, a footprint for "creature". It sits
+/// An event's emblem, drawn as shapes (so it needs no icon file): a hazard triangle for any kind, a footprint for "creature", a ball for "soccer". It sits
 /// beside the headline, never alone. More kinds are one more case in <see cref="_Draw"/>.
 /// </summary>
 sealed partial class IntelEmblem : Control
@@ -252,6 +252,7 @@ sealed partial class IntelEmblem : Control
     {
         var s = Size;
         if (_kind == "creature") Footprint(s);
+        else if (_kind == "soccer") Ball(s);
         else Hazard(s);
     }
 
@@ -264,6 +265,23 @@ sealed partial class IntelEmblem : Control
         DrawPolyline(new[] { top, right, left, top }, _ink, line, true);
         DrawRect(new Rect2(s.X * 0.46f, s.Y * 0.36f, s.X * 0.08f, s.Y * 0.28f), _ink);
         DrawRect(new Rect2(s.X * 0.46f, s.Y * 0.69f, s.X * 0.08f, s.X * 0.08f), _ink);
+    }
+
+    /// <summary>A football: a ring with a pentagon in the middle, each corner joined to the rim by a seam.</summary>
+    void Ball(Vector2 s)
+    {
+        var line = Math.Max(3f, s.X * 0.07f);
+        var c = new Vector2(s.X * 0.5f, s.Y * 0.5f);
+        var r = s.X * 0.42f;
+        DrawArc(c, r, 0f, Mathf.Tau, 40, _ink, line, true);
+        var pent = new Vector2[5];
+        for (var i = 0; i < 5; i++)
+        {
+            var a = -Mathf.Pi / 2 + i * Mathf.Tau / 5;
+            pent[i] = c + new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * r * 0.36f;
+            DrawLine(pent[i], c + new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * r, _ink, line * 0.6f);
+        }
+        DrawColoredPolygon(pent, _ink);
     }
 
     void Footprint(Vector2 s)

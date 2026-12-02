@@ -69,10 +69,15 @@ public partial class AssetThumbs : Node
                 var img = _vp.GetTexture().GetImage();
                 _holder.RemoveChild(node);
                 node.QueueFree();
-                if (img == null) continue;
-                var tex = ImageTexture.CreateFromImage(img);
-                _done[id] = tex;
-                Ready?.Invoke(id, tex);
+                if (img != null)
+                {
+                    var tex = ImageTexture.CreateFromImage(img);
+                    _done[id] = tex;
+                    Ready?.Invoke(id, tex);
+                }
+                // back in the game loop before the next model: the await above resumes inside the renderer's frame_post_draw, and building
+                // meshes there (a prefab's collision shape reads its buffers back) corrupts the RenderingDevice and crashes the editor
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
             }
         }
         catch (Exception e) { GD.PushWarning($"asset thumbnails stopped: {e.Message}"); }

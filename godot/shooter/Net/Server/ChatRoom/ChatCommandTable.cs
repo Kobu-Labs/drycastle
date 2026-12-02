@@ -6,6 +6,7 @@ using Drycastle.Shooter.Net.Server.Houses;
 using Drycastle.Shooter.Net.Server.Parish;
 using Drycastle.Shooter.Net.Server.Playground;
 using Drycastle.Shooter.Net.Server.Scuds;
+using Drycastle.Shooter.Net.Server.Soccer;
 using Drycastle.Shooter.Net.Server.Squads;
 using Drycastle.Shooter.Net.Server.Statuses;
 using Drycastle.Shooter.Net.Server.VillageRadio;
@@ -17,7 +18,7 @@ namespace Drycastle.Shooter.Net.Server.ChatRoom;
 internal static class ChatCommandTable
 {
     public static void Register(ChatServer chat, AdminCommands admin, BotServer bots, AdminSpawner spawner, WildlifeServer wildlife, SandboxServer sandbox, ItemsServer gear,
-        CompanionServer companions, CitizenServer citizens, ChurchServer church, RozhlasServer rozhlas, StatusServer status, ScudServer scud, TeamServer teams, HouseDestructionServer houses, FenceDestructionServer fences, WeatherServer weather)
+        CompanionServer companions, CitizenServer citizens, ChurchServer church, RozhlasServer rozhlas, StatusServer status, ScudServer scud, TeamServer teams, HouseDestructionServer houses, FenceDestructionServer fences, WeatherServer weather, SoccerServer soccer)
     {
         chat.Register("bots", bots.ChatCommand);
         chat.Register("spawn", spawner.ChatCommand);
@@ -41,5 +42,6 @@ internal static class ChatCommandTable
         chat.Register("rubble", houses.ChatRubble);
         chat.Register("fences", fences.ChatFences);
         chat.Register("weather", weather.Chat);
+        chat.Register("soccer", soccer.Chat);
     }
 }

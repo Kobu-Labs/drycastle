@@ -1,0 +1,83 @@
+{
+  "version": 1,
+  // The Soccer event (#509): Footballers play a match on the pitch; a goal a player scores may leave futbalitrine. Lengths in metres, speeds in metres per second,
+  // times in seconds, angles in degrees. Skill (0..1) scales every error and roll; each Footballer draws its own in skill_min..skill_max.
+  // The teams' shirts as #rrggbb (the client tints the jersey of each Footballer); the keeper wears a darker shade of its team's colour.
+  "kits": {
+    "home": "#b8322b",
+    "away": "#2f6fd1",
+    "keeper_home": "#6b1a16",
+    "keeper_away": "#173a73"
+  },
+  "match": {
+    // Footballers a side, the keeper included (5 + keeper); game time of a match (no halves).
+    "team_size": 6,
+    "match_seconds": 300,
+    "jog_speed": 3.2,
+    "run_speed": 5.6,
+    "dribble_speed": 4.4,
+    "speed_jitter": 0.08,
+    "turn_rate_deg_per_s": 540,
+    "skill_min": 0.45,
+    "skill_max": 0.95,
+    // Reach of the feet (trap, kick, tackle); the kick's swing and the time after it before the kicker touches the ball again; the ball is played up to this height.
+    "reach_m": 0.9,
+    "kick_seconds": 0.35,
+    "kick_recover_seconds": 0.7,
+    "kick_height_m": 0.7,
+    // The dribble: the ball this far ahead of the feet, wobbling this much; a dribbler chooses (shoot, pass, clear, go on) every decide_min..max seconds.
+    "dribble_ahead_m": 0.55,
+    "dribble_wobble_m": 0.12,
+    "decide_min_seconds": 0.6,
+    "decide_max_seconds": 1.4,
+    // An opponent nearer than this presses: errors grow and the dribbler plays the ball sooner.
+    "pressure_m": 3.5,
+    // Trap chance = skill x trap_base - trap_speed_penalty per m/s above trap_easy_speed; a failed trap is a heavy touch.
+    "trap_base": 1.1,
+    "trap_easy_speed": 6,
+    "trap_speed_penalty": 0.05,
+    // Tackle chance = tackle_chance + tackler's skill - dribbler's skill; a beaten tackler waits the cooldown.
+    "tackle_chance": 0.35,
+    "tackle_cooldown_seconds": 1.2,
+    "shoot_range_m": 22,
+    "shoot_speed": 17,
+    // A shot's upward speed is up to this x (1.5 - skill) x 0.8: poor shooters blast over.
+    "shoot_lift_max": 7,
+    "pass_speed_min": 6,
+    "pass_speed_max": 17,
+    "pass_long_m": 26,
+    "pass_max_m": 40,
+    "lob_lift": 6,
+    "clear_speed": 18,
+    "clear_lift": 7,
+    // Errors at skill 0.5 and no pressure (more for less skill, up to twice under pressure): aim, power (a share), the chance of a weak, wild miskick.
+    "aim_error_deg": 7,
+    "power_error": 0.15,
+    "miskick_chance": 0.04,
+    // The ball: rolling and air slow it, a bounce keeps this share of the fall speed.
+    "ball_roll_decel": 2.4,
+    "ball_air_drag": 0.08,
+    "ball_bounce": 0.45,
+    "ball_radius_m": 0.11,
+    "gravity": 9.81,
+    // Players' pushes (shots, pellets, blasts, vehicles) add up to this ball speed at most.
+    "ball_max_speed": 32,
+    // The keeper: off the line, its box, its dive, save chances against a player's and a Footballer's shot (one roll per strike), how long it holds the ball.
+    "keeper_depth_m": 1.6,
+    "keeper_box_m": 7,
+    "keeper_dive_m": 1.8,
+    "keeper_save_chance": 0.5,
+    "keeper_save_chance_footballer": 0.65,
+    "keeper_hold_seconds": 1.5,
+    "centre_circle_m": 7,
+    "kick_off_min_seconds": 2.5,
+    "kick_off_max_seconds": 12,
+    "goal_seconds": 5,
+    // A ball out of play farther than this from the pitch, or out longer than this, goes back to the centre spot.
+    "fetch_max_m": 40,
+    "out_max_seconds": 30,
+    "spacing_m": 1.3,
+    // The chance that a goal a player scored (the last touch a player's) leaves futbalitrine in the goal.
+    "futbalitrine_chance": 0.5
+  }
+}

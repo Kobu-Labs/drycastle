@@ -78,11 +78,15 @@ public partial class DayNightCycle : Node3D
     public float Storm { get; private set; }
     /// <summary>Seconds the sky takes to go from clear to a full storm and back (environment.json storm.fade_seconds).</summary>
     public float StormFadeSeconds { get; set; } = 20f;
-    bool _stormOn;
+    /// <summary>0..1: how far the sky has turned to snow (Weather, #510): ramps toward the server's phase over <see cref="SnowFadeSeconds"/>; 0 offline. <see cref="SnowSky"/> turns it into light.</summary>
+    public float Snow { get; private set; }
+    /// <summary>Seconds the sky takes to go from clear to a full snowfall and back (environment.json weather.table "snow" fade_seconds).</summary>
+    public float SnowFadeSeconds { get; set; } = 25f;
+    bool _stormOn, _snowOn;
     float _flashAge = StormSky.FlashSeconds, _flashStrength;
 
-    /// <summary>The server's weather phase: the sky fades toward it.</summary>
-    public void SetStorm(bool on) => _stormOn = on;
+    /// <summary>The server's weather phase: the sky fades toward it (a storm's grey and a snowfall's pale overcast cross-fade when one follows the other).</summary>
+    public void SetWeather(WeatherPhase phase) { _stormOn = phase == WeatherPhase.Storm; _snowOn = phase == WeatherPhase.Snow; }
 
     /// <summary>A lightning strike: the sky and the ambient light flash for a moment, <paramref name="strength"/> 0..1 (stronger when near).</summary>
     public void Flash(float strength) { _flashAge = 0f; _flashStrength = Mathf.Clamp(strength, 0f, 1f); }
@@ -157,6 +161,7 @@ public partial class DayNightCycle : Node3D
     public override void _Process(double delta)
     {
         Storm = Drycastle.ShooterCore.Fsm.Ramp.MoveToward(Storm, _stormOn ? 1f : 0f, (float)delta / Mathf.Max(StormFadeSeconds, 0.1f));
+        Snow = Drycastle.ShooterCore.Fsm.Ramp.MoveToward(Snow, _snowOn ? 1f : 0f, (float)delta / Mathf.Max(SnowFadeSeconds, 0.1f));
         if (_flashAge < StormSky.FlashSeconds) _flashAge += (float)delta;
         if (FreezeHour is { } frozen) { Apply(frozen); return; }
         if (_serverClock == null) _elapsed += delta;
@@ -170,18 +175,18 @@ public partial class DayNightCycle : Node3D
         Apply(clock.HourAt(_elapsed));
     }
 
-    (double, float, float, float, float, float, float, float, float, float)? _appliedKey;
+    (double, float, float, float, float, float, float, float, float, float, float)? _appliedKey;
 
     void Apply(double hour)
     {
         // The clock runs 1 game hour a minute: a tenth of a real second (0.0017 h, 0.025 deg of sun) is below what shows, so the ~30 properties
-        // and sky parameters are written when the quantised hour, the storm, a lightning flash or a setting changes, and every frame only while shooting stars fly.
+        // and sky parameters are written when the quantised hour, the storm, the snow, a lightning flash or a setting changes, and every frame only while shooting stars fly.
         var brightness = GameSettings.Current.Brightness;
         var flash = StormSky.FlashAt(_flashAge) * _flashStrength;
-        var key = (Math.Round(hour * 600), Gloom, Indoor, IndoorExtra, MinAmbient, MoonPeak, NightExposure, brightness, Storm, flash);
+        var key = (Math.Round(hour * 600), Gloom, Indoor, IndoorExtra, MinAmbient, MoonPeak, NightExposure, brightness, Storm, Snow, flash);
         if (_appliedKey == key && Meteors.NightGate(NightFactor) <= 0f) return;
         _appliedKey = key;
-        var l = StormSky.Apply(DayCurve.Sample(hour, MinAmbient, MoonPeak, NightExposure), Storm, flash);
+        var l = SnowSky.Apply(StormSky.Apply(DayCurve.Sample(hour, MinAmbient, MoonPeak, NightExposure), Storm, flash), Snow);
         Lighting = l;
         NightFactor = l.NightFactor;
 
