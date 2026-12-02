@@ -11,7 +11,9 @@ namespace Drycastle.Shooter.Maps;
 /// Top-down minimap (ticket #119, quality and orientation in #150). Two layers, both from the shared <see cref="MapBase"/>:
 /// - Terrain and parcel fills: one mipmapped texture per map, sized from the on-screen scale (UI scale times device pixel
 ///   ratio), rebuilt only when that scale changes by a lot. Sampled with linear filtering, so it is not blocky when zoomed.
-/// - Roads: anti-aliased polylines drawn each frame in screen space, culled to the view, so they stay crisp at any scale.
+/// - Roads: anti-aliased polylines in pixels (crisp at any scale), culled to a window round the player.
+/// Both sit in one layer recorded once per scale and window and then only moved and turned; the markers are a second layer over it,
+/// redrawn only when something on them moves.
 /// Dots: the player arrow (fixed at the centre), vehicles (squares), enemy pings (circles, the UAV streak's layer, expiring
 /// on their own), and a north marker "N" on the rim. The view turns to the player's view direction (see
 /// <see cref="MinimapView"/>), eased along the shorter arc.
@@ -36,6 +38,12 @@ public sealed partial class Minimap : Control
     int _side;               // texture side in texels (0 = not built)
     float _metresPerTexel = 1f;
     float _shownYaw;         // eased towards the markers' view yaw
+    // terrain and roads (re-recorded on a new scale, texture or window) and the markers over them (redrawn when they move); the clip and modulate are this control's
+    readonly Node2D _mapLayer = new() { Name = "MapLayer" }, _overlay = new() { Name = "Markers" };
+    Vector2 _anchor;         // the player's position the map layer was recorded round
+    float _layerPx = -1f, _layerSlack, _layerReach; // the recorded scale (-1: not yet), how far the player may move before a new recording, the roads' window
+    bool _layerStale = true; // a new map or texture
+    Transform2D _layerTransform = Transform2D.Identity;
     /// <summary>Team deathmatch: pings use the enemy colour (orange) and friends are drawn, as green circles.</summary>
     public bool TeamColours { get => _markers.TeamColours; set => _markers.TeamColours = value; }
     static readonly Vector2[] Arrow = { new(0, -ArrowHalf), new(ArrowHalf * 0.8f, ArrowHalf), new(0, ArrowHalf * 0.4f), new(-ArrowHalf * 0.8f, ArrowHalf) };
@@ -54,6 +62,10 @@ public sealed partial class Minimap : Control
         ClipContents = true;
         TextureFilter = TextureFilterEnum.LinearWithMipmaps;
         CustomMinimumSize = new Vector2(224, 224);
+        AddChild(_mapLayer);
+        AddChild(_overlay);
+        _mapLayer.Draw += DrawMapLayer;
+        _overlay.Draw += DrawOverlay;
     }
 
     /// <summary>
@@ -64,6 +76,7 @@ public sealed partial class Minimap : Control
     {
         _base = null;
         _side = 0;
+        _layerStale = true;
         _map = MapBase.For(map);
         return _map != null;
     }
@@ -110,6 +123,7 @@ public sealed partial class Minimap : Control
         _side = built;
         _metresPerTexel = _map.SideMetres / built;
         _base = tex;
+        _layerStale = true;
     }
 
     public override void _Process(double delta)
@@ -121,7 +135,7 @@ public sealed partial class Minimap : Control
         var now = Time.GetTicksMsec() / 1000.0;
         var key = (_markers.Player, _shownYaw, ZoomMetres, Size, _markers.HasPlayer, TeamColours, _markers.Waypoint.At, _side);
         var live = IsAnimated(now);
-        if (live || _wasAnimated || key != _drawnKey) QueueRedraw();
+        if (live || _wasAnimated || key != _drawnKey) _overlay.QueueRedraw();
         _wasAnimated = live;
         _drawnKey = key;
         ClientProf.End(ClientProf.S.HudOther, pt);
@@ -140,100 +154,126 @@ public sealed partial class Minimap : Control
         return false;
     }
 
-    public override void _Draw()
+    public override void _Draw() => DrawRect(new Rect2(Vector2.Zero, Size), Backdrop); // the layers draw the rest, over it
+
+    /// <summary>
+    /// Moves and turns the map layer under the player; records it again only when the scale or the texture changes or the player leaves the window it
+    /// was recorded for. Runs in the markers' draw, so both use the same player and yaw.
+    /// </summary>
+    void PlaceMapLayer(Vector2 centre, float theta, float pxPerMetre)
     {
+        var off = _markers.Player - _anchor;
+        if (_layerStale || pxPerMetre != _layerPx || ZoomMetres * 0.5f != _layerSlack || Math.Abs(off.X) > _layerSlack || Math.Abs(off.Y) > _layerSlack)
+        {
+            _layerStale = false;
+            _layerPx = pxPerMetre;
+            _layerSlack = ZoomMetres * 0.5f;
+            _layerReach = ZoomMetres * 1.5f + _layerSlack; // the view's corner is ZoomMetres * sqrt(2) from the player, who may be up to the slack from the anchor
+            _anchor = _markers.Player;
+            off = Vector2.Zero;
+            _mapLayer.QueueRedraw(); // a deferred call made while the deferred redraws run: done in this frame's flush
+        }
+        var t = new Transform2D(theta, centre) * new Transform2D(0f, -off * pxPerMetre);
+        if (t != _layerTransform) _mapLayer.Transform = _layerTransform = t;
+        if (!_mapLayer.Visible) _mapLayer.Visible = true;
+    }
+
+    /// <summary>The map layer, in pixels round the anchor at the recorded scale (the layer's transform turns and moves it): terrain texture, then the roads.</summary>
+    void DrawMapLayer()
+    {
+        if (_layerPx < 0) return;
         var pt = ClientProf.Begin();
-        DrawMap();
+        var pxPerMetre = _layerPx;
+        if (_base is { } tex && _side > 0)
+        {
+            var k = pxPerMetre * _metresPerTexel;
+            var anchorTexel = (_anchor - _map!.Origin) / _metresPerTexel;
+            var extent = _side * k;
+            _mapLayer.DrawTextureRect(tex, new Rect2(-anchorTexel * k, new Vector2(extent, extent)), false);
+        }
+        DrawRoads(pxPerMetre);
         ClientProf.End(ClientProf.S.MinimapDraw, pt);
     }
 
-    void DrawMap()
-    {
-        var size = Size;
-        DrawRect(new Rect2(Vector2.Zero, size), Backdrop);
-        var half = Math.Min(size.X, size.Y) / 2f;
-        if (half <= 0) return;
-        var centre = size / 2f;
-        var now = Time.GetTicksMsec() / 1000.0;
-        if (_markers.HasPlayer)
-        {
-            var theta = MinimapMath.RotationFor(_shownYaw);
-            var pxPerMetre = MinimapMath.PxPerMetre(half, ZoomMetres);
-            if (_base is { } tex && _side > 0)
-            {
-                var k = pxPerMetre * _metresPerTexel;
-                var playerTexel = (_markers.Player - _map!.Origin) / _metresPerTexel;
-                var extent = _side * k;
-                DrawSetTransform(centre, theta, Vector2.One);
-                DrawTextureRect(tex, new Rect2(-playerTexel * k, new Vector2(extent, extent)), false);
-                DrawSetTransform(Vector2.Zero);
-            }
-            DrawRoads(centre, theta, pxPerMetre, half);
-            DrawTrails(centre, theta, pxPerMetre, half);
-            var inner = half - 6f;
-            for (var i = 0; i < _markers.Vehicles.Count; i++)
-            {
-                var p = centre + Screen(_markers.Vehicles[i], theta, pxPerMetre, inner);
-                DrawRect(new Rect2(p - new Vector2(4, 4), new Vector2(8, 8)), ShooterTheme.Warn);
-            }
-            if (TeamColours)
-                for (var i = 0; i < _markers.Friends.Count; i++) // teammates: green discs, larger than the enemy pings
-                {
-                    var p = centre + Screen(_markers.Friends[i], theta, pxPerMetre, inner);
-                    DrawCircle(p, 7f, ShooterTheme.Outline);
-                    DrawCircle(p, 5f, ShooterTheme.Good);
-                }
-            if (TeamColours)
-                for (var i = 0; i < _markers.Squad.Count; i++) // squad mates: blue discs in a pale ring, with their names
-                {
-                    var p = centre + Screen(_markers.Squad[i].At, theta, pxPerMetre, inner);
-                    MapGlyphs.Squad(this, p, _markers.Squad[i].Name, 1f);
-                }
-            var pings = _markers.Pings.Positions(now);
-            for (var i = 0; i < pings.Count; i++)
-            {
-                var p = centre + Screen(pings[i], theta, pxPerMetre, inner);
-                DrawCircle(p, 6f, ShooterTheme.Outline);
-                DrawCircle(p, 4f, TeamColours ? ShooterTheme.Enemy : ShooterTheme.Danger);
-            }
-            if (_markers.Blips is { } blips)
-            {
-                blips.Collect(now, _blipScratch);
-                var still = GameSettings.Current.ReduceMotion;
-                foreach (var b in _blipScratch)
-                    MapGlyphs.Blip(this, centre + Screen(b.Position, theta, pxPerMetre, inner), b, still, 0.7f);
-            }
-            foreach (var strike in _markers.Strikes.Live(now)) MapGlyphs.Strike(this, centre + Screen(strike.At, theta, pxPerMetre, inner), strike.RadiusM * pxPerMetre);
-            if (_markers.Waypoint.At is { } wp) MapGlyphs.Waypoint(this, centre + Screen(wp, theta, pxPerMetre, inner), 0.8f);
-            DrawNorth(centre, theta, half);
-        }
-        DrawSetTransform(centre);
-        DrawColoredPolygon(Arrow, ShooterTheme.Text);
-        DrawSetTransform(Vector2.Zero);
-        DrawRect(new Rect2(Vector2.Zero, size), ShooterTheme.Line, false, ShooterTheme.Border);
-    }
-
-    /// <summary>Anti-aliased roads in screen space. Roads outside the view are skipped; each road reuses its own buffer.</summary>
-    void DrawRoads(Vector2 centre, float theta, float pxPerMetre, float half)
+    /// <summary>Anti-aliased roads in the layer's pixels round the anchor (no scale on the layer, so the line width and edge stay as drawn). Roads outside the window are skipped; each road reuses its own buffer.</summary>
+    void DrawRoads(float pxPerMetre)
     {
         if (_map == null) return;
-        var reach = ZoomMetres * 1.5f; // the view's corner is ZoomMetres * sqrt(2) from the player
-        var view = new Rect2(_markers.Player - new Vector2(reach, reach), new Vector2(reach * 2, reach * 2));
-        var player = new NVector2(_markers.Player.X, _markers.Player.Y);
+        var reach = _layerReach;
+        var view = new Rect2(_anchor - new Vector2(reach, reach), new Vector2(reach * 2, reach * 2));
         var roads = _map.Roads;
         for (var i = 0; i < roads.Count; i++)
         {
             var road = roads[i];
             if (!road.Bounds.Intersects(view)) continue;
             var ground = road.Ground;
-            for (var p = 0; p < ground.Length; p++)
-            {
-                var d = new NVector2(ground[p].X, ground[p].Y) - player;
-                var s = MinimapMath.ToScreen(d, theta, pxPerMetre);
-                road.Screen[p] = centre + new Vector2(s.X, s.Y);
-            }
-            DrawPolyline(road.Screen, road.Colour, Math.Max(1f, road.WidthM * pxPerMetre), true);
+            for (var p = 0; p < ground.Length; p++) road.Screen[p] = (ground[p] - _anchor) * pxPerMetre;
+            _mapLayer.DrawPolyline(road.Screen, road.Colour, Math.Max(1f, road.WidthM * pxPerMetre), true);
         }
+    }
+
+    /// <summary>Everything over the map layer: tracks, markers, the north marker, the player arrow and the border. Redrawn when any of it moves (see _Process).</summary>
+    void DrawOverlay()
+    {
+        var pt = ClientProf.Begin();
+        var c = _overlay;
+        var size = Size;
+        var half = Math.Min(size.X, size.Y) / 2f;
+        var centre = size / 2f;
+        var now = Time.GetTicksMsec() / 1000.0;
+        if (half > 0 && _markers.HasPlayer)
+        {
+            var theta = MinimapMath.RotationFor(_shownYaw);
+            var pxPerMetre = MinimapMath.PxPerMetre(half, ZoomMetres);
+            PlaceMapLayer(centre, theta, pxPerMetre);
+            DrawTrails(centre, theta, pxPerMetre, half);
+            var inner = half - 6f;
+            for (var i = 0; i < _markers.Vehicles.Count; i++)
+            {
+                var p = centre + Screen(_markers.Vehicles[i], theta, pxPerMetre, inner);
+                c.DrawRect(new Rect2(p - new Vector2(4, 4), new Vector2(8, 8)), ShooterTheme.Warn);
+            }
+            if (TeamColours)
+                for (var i = 0; i < _markers.Friends.Count; i++) // teammates: green discs, larger than the enemy pings
+                {
+                    var p = centre + Screen(_markers.Friends[i], theta, pxPerMetre, inner);
+                    c.DrawCircle(p, 7f, ShooterTheme.Outline);
+                    c.DrawCircle(p, 5f, ShooterTheme.Good);
+                }
+            if (TeamColours)
+                for (var i = 0; i < _markers.Squad.Count; i++) // squad mates: blue discs in a pale ring, with their names
+                {
+                    var p = centre + Screen(_markers.Squad[i].At, theta, pxPerMetre, inner);
+                    MapGlyphs.Squad(c, p, _markers.Squad[i].Name, 1f);
+                }
+            var pings = _markers.Pings.Positions(now);
+            for (var i = 0; i < pings.Count; i++)
+            {
+                var p = centre + Screen(pings[i], theta, pxPerMetre, inner);
+                c.DrawCircle(p, 6f, ShooterTheme.Outline);
+                c.DrawCircle(p, 4f, TeamColours ? ShooterTheme.Enemy : ShooterTheme.Danger);
+            }
+            if (_markers.Blips is { } blips)
+            {
+                blips.Collect(now, _blipScratch);
+                var still = GameSettings.Current.ReduceMotion;
+                foreach (var b in _blipScratch)
+                    MapGlyphs.Blip(c, centre + Screen(b.Position, theta, pxPerMetre, inner), b, still, 0.7f);
+            }
+            var strikes = _markers.Strikes.Live(now);
+            for (var i = 0; i < strikes.Count; i++) MapGlyphs.Strike(c, centre + Screen(strikes[i].At, theta, pxPerMetre, inner), strikes[i].RadiusM * pxPerMetre);
+            if (_markers.Waypoint.At is { } wp) MapGlyphs.Waypoint(c, centre + Screen(wp, theta, pxPerMetre, inner), 0.8f);
+            DrawNorth(centre, theta, half);
+        }
+        else if (_mapLayer.Visible) _mapLayer.Visible = false; // no player or no room: the backdrop, the arrow and the border only
+        if (half > 0)
+        {
+            c.DrawSetTransform(centre);
+            c.DrawColoredPolygon(Arrow, ShooterTheme.Text);
+            c.DrawSetTransform(Vector2.Zero);
+            c.DrawRect(new Rect2(Vector2.Zero, size), ShooterTheme.Line, false, ShooterTheme.Border);
+        }
+        ClientProf.End(ClientProf.S.MinimapDraw, pt);
     }
 
     /// <summary>Vehicle tracks as thin lines over the roads: all casings first, then the fills, culled to the view; nothing is allocated. Points past the square view are drawn as they are (the control clips).</summary>
@@ -256,14 +296,14 @@ public sealed partial class Minimap : Control
                 for (var i = 1; i < t.Points.Count; i++)
                 {
                     var next = ToScreen(t.Points[i] - player, theta, pxPerMetre, centre);
-                    DrawLine(prev, next, colour, width, true);
+                    _overlay.DrawLine(prev, next, colour, width, true);
                     prev = next;
                 }
             }
             foreach (var d in trails.Dots)
             {
                 if (d.X < lo.X || d.X > hi.X || d.Y < lo.Y || d.Y > hi.Y) continue;
-                DrawCircle(ToScreen(d - player, theta, pxPerMetre, centre), width * 0.5f, colour);
+                _overlay.DrawCircle(ToScreen(d - player, theta, pxPerMetre, centre), width * 0.5f, colour);
             }
         }
     }
@@ -279,7 +319,7 @@ public sealed partial class Minimap : Control
     {
         var dir = MinimapMath.Rotate(new NVector2(0, -1), theta);
         var at = centre + new Vector2(dir.X, dir.Y) * (half - 14f);
-        DrawString(ThemeDB.FallbackFont, at + new Vector2(-5, 6), "N", HorizontalAlignment.Left, -1, 16, ShooterTheme.Text);
+        _overlay.DrawString(ThemeDB.FallbackFont, at + new Vector2(-5, 6), "N", HorizontalAlignment.Left, -1, 16, ShooterTheme.Text);
     }
 
     /// <summary>Screen offset from the centre of a ground point, clamped into the square of half-size <paramref name="inner"/>.</summary>
