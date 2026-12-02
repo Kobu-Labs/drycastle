@@ -12,6 +12,7 @@ using Drycastle.ShooterCore.Match;
 using Drycastle.ShooterCore.Net;
 using Drycastle.ShooterCore.Vehicles;
 using Drycastle.ShooterCore.Weapons;
+using Drycastle.ShooterCore.Wildlife;
 using NVec3 = System.Numerics.Vector3;
 
 namespace Drycastle.Shooter.Net.Server.Shooting;
@@ -53,11 +54,14 @@ internal sealed class RocketSim
     readonly RocketIds _ids;
     readonly WeaponsFile _weapons;
     readonly SmokeStats _smoke;
+    readonly Func<GrenadeFetch> _fetch;
+    readonly Action<MineralDrop> _drop;
     readonly List<Rocket> _rockets = new();
 
     public RocketSim(ServerContext ctx, PoseRewind rewind, ShotWorld shot, WorldBlasts blasts, CarDamage carDamage, TargetBook targets, DealDamage deal, DeathPush deathPush, Splash splash, ImpactFx impacts,
-        RocketIds ids, WeaponsFile weapons, SmokeStats smoke)
+        RocketIds ids, WeaponsFile weapons, SmokeStats smoke, Func<GrenadeFetch> fetch, Action<MineralDrop> drop)
     {
+        _fetch = fetch; _drop = drop;
         _ctx = ctx; _rewind = rewind; _shot = shot; _blasts = blasts; _carDamage = carDamage; _targets = targets; _deal = deal; _deathPush = deathPush; _splash = splash; _impacts = impacts;
         _ids = ids; _weapons = weapons; _smoke = smoke;
     }
@@ -145,9 +149,23 @@ internal sealed class RocketSim
 
     /// <summary>
     /// Moves a thrown grenade one tick (<see cref="GrenadeFlight"/>): it bounces off the world and vehicles (as they stood where its thrower's screen showed them, B-02) and
-    /// flies through players; its fuse runs out into the rpg's own <see cref="Explode"/>. True when it blew up (the caller drops it).
+    /// flies through players; its fuse runs out into the rpg's own <see cref="Explode"/>. A Labrador near it takes it and runs off (<see cref="GrenadeFetch"/>): it is then in the dog's mouth. True when it blew up (the caller drops it).
     /// </summary>
     bool StepGrenade(Rocket r, WeaponDef w, float dt)
+    {
+        var held = _ctx.Match.Phase == MatchPhase.Running ? _fetch().Step(r.Id, r.Pos.ToNumerics(), r.Owner) : default;
+        if (held.JustTaken) r.Fuse.Start(GrenadeFetch.CarrySeconds);
+        if (held.Held) { r.Pos = held.Pos.ToGodot(); r.Vel = held.Vel.ToGodot(); r.Dir = r.Vel.Normalized(); }
+        else FlyGrenade(r, dt);
+        r.Age += dt;
+        if (!r.Fuse.Tick(dt)) return false;
+        var mineralAt = _fetch().BlowUp(r.Id); // before the blast kills the dog
+        Explode(r, w, r.Pos + Vector3.Up * 0.1f, null); // a hair above where it lies: the blast centre is not in the floor
+        if (mineralAt is { } m) _drop(new MineralDrop(GrenadeFetch.MineralId, m, 0));
+        return true;
+    }
+
+    void FlyGrenade(Rocket r, float dt)
     {
         var own = CarOf(r);
         _rewind.Look(r.ViewBack, r.ViewLife);
@@ -160,10 +178,6 @@ internal sealed class RocketSim
         r.Pos = new Vector3(step.Pos.X, step.Pos.Y, step.Pos.Z);
         r.Vel = new Vector3(step.Vel.X, step.Vel.Y, step.Vel.Z);
         if (r.Vel.LengthSquared() > 1e-4f) r.Dir = r.Vel.Normalized();
-        r.Age += dt;
-        if (!r.Fuse.Tick(dt)) return false;
-        Explode(r, w, r.Pos + Vector3.Up * 0.1f, null); // a hair above where it lies: the blast centre is not in the floor
-        return true;
     }
 
     /// <summary>The vehicle a rocket was fired from, while its owner still rides it; null otherwise (fired on foot, or the owner has got out or died).</summary>

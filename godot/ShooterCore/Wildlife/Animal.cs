@@ -10,9 +10,9 @@ namespace Drycastle.ShooterCore.Wildlife;
 
 /// <summary>
 /// What an animal is doing; the low four bits of its replicated state byte (the clients pick the clip from it). 11-14 are the phases of a Phoenix (<see cref="PhoenixRules"/>, protocol 80): Flying (clip Cruise,
-/// or Idle), Falling (Fall), Crashed (Perched: seated and alive on the ground), Burning (dies in a flame, the Fall or Perched clip holds, no longer a hit target); then Dead (the ash). 15 is free.
+/// or Idle), Falling (Fall), Crashed (Perched: seated and alive on the ground), Burning (dies in a flame, the Fall or Perched clip holds, no longer a hit target); then Dead (the ash). 15 is a dog running to a grenade (<see cref="GrenadeFetch"/>); no value is free.
 /// </summary>
-public enum AnimalState : byte { Idle = 0, Eat = 1, Walk = 2, Flee = 3, Dead = 4, Sit = 5, Bark = 6, Carried = 7, Thrown = 8, Down = 9, Vanish = 10, Flying = 11, Falling = 12, Crashed = 13, Burning = 14 }
+public enum AnimalState : byte { Idle = 0, Eat = 1, Walk = 2, Flee = 3, Dead = 4, Sit = 5, Bark = 6, Carried = 7, Thrown = 8, Down = 9, Vanish = 10, Flying = 11, Falling = 12, Crashed = 13, Burning = 14, Fetch = 15 }
 
 /// <summary>What an animal needs from the server: the ground under it, who frightens it, and where a shooter stands.</summary>
 public interface IAnimalWorld
@@ -86,11 +86,12 @@ public sealed partial class Animal : IWorldEntity
     /// <summary>Who may follow whom. Idle is the hub: an animal stands, then eats or walks, and goes back to standing; a threat (or a hit that did not kill) sends any living state to Flee; Flee only ends by calming down into Idle.</summary>
     public static readonly StateMachineSpec<AnimalState> Spec = StateMachineSpec<AnimalState>.Define(
             "Animal.Behaviour", "What an animal is doing: stand, eat, wander, sit, bark, run from a threat or a shot (a vanishing species turns immune and is teleported instead), lie dead until the corpse is removed. A Phoenix flies, falls, crashes, burns and dies.", AnimalState.Idle)
-        .Allow(AnimalState.Idle, AnimalState.Eat, AnimalState.Walk, AnimalState.Sit, AnimalState.Bark, AnimalState.Flee, AnimalState.Vanish, AnimalState.Carried, AnimalState.Thrown, AnimalState.Dead, AnimalState.Flying)
-        .Allow(AnimalState.Eat, AnimalState.Idle, AnimalState.Flee, AnimalState.Vanish, AnimalState.Carried, AnimalState.Thrown, AnimalState.Dead)
-        .Allow(AnimalState.Sit, AnimalState.Idle, AnimalState.Flee, AnimalState.Vanish, AnimalState.Carried, AnimalState.Thrown, AnimalState.Dead)
-        .Allow(AnimalState.Bark, AnimalState.Idle, AnimalState.Flee, AnimalState.Vanish, AnimalState.Carried, AnimalState.Thrown, AnimalState.Dead)
-        .Allow(AnimalState.Walk, AnimalState.Idle, AnimalState.Flee, AnimalState.Vanish, AnimalState.Carried, AnimalState.Thrown, AnimalState.Dead)
+        .Allow(AnimalState.Idle, AnimalState.Eat, AnimalState.Walk, AnimalState.Sit, AnimalState.Bark, AnimalState.Fetch, AnimalState.Flee, AnimalState.Vanish, AnimalState.Carried, AnimalState.Thrown, AnimalState.Dead, AnimalState.Flying)
+        .Allow(AnimalState.Eat, AnimalState.Idle, AnimalState.Fetch, AnimalState.Flee, AnimalState.Vanish, AnimalState.Carried, AnimalState.Thrown, AnimalState.Dead)
+        .Allow(AnimalState.Sit, AnimalState.Idle, AnimalState.Fetch, AnimalState.Flee, AnimalState.Vanish, AnimalState.Carried, AnimalState.Thrown, AnimalState.Dead)
+        .Allow(AnimalState.Bark, AnimalState.Idle, AnimalState.Fetch, AnimalState.Flee, AnimalState.Vanish, AnimalState.Carried, AnimalState.Thrown, AnimalState.Dead)
+        .Allow(AnimalState.Walk, AnimalState.Idle, AnimalState.Fetch, AnimalState.Flee, AnimalState.Vanish, AnimalState.Carried, AnimalState.Thrown, AnimalState.Dead)
+        .Allow(AnimalState.Fetch, AnimalState.Idle, AnimalState.Flee, AnimalState.Carried, AnimalState.Thrown, AnimalState.Dead)
         .Allow(AnimalState.Flee, AnimalState.Idle, AnimalState.Vanish, AnimalState.Carried, AnimalState.Thrown, AnimalState.Dead)
         .Allow(AnimalState.Carried, AnimalState.Idle, AnimalState.Dead)
         .Allow(AnimalState.Thrown, AnimalState.Down, AnimalState.Dead)
@@ -105,7 +106,8 @@ public sealed partial class Animal : IWorldEntity
         .Note(AnimalState.Sit, "Sits for a random while (clock: sit seconds; the client plays sit-down, holds, stands up after), then stands. Species with a sit rule only.")
         .Note(AnimalState.Bark, "Barks once (clock: the bark clip's length), then stands. Species with a bark rule only.")
         .Note(AnimalState.Walk, "Walks to a wander target (clock: the time budget to arrive, then it gives up and stands).")
-        .Note(AnimalState.Flee, "Runs from the threat or the shooter; no clock of its own (calm and alarm timers run beside). Calms down into Idle.")
+        .Note(AnimalState.Fetch, "A fetching look of a pet (a Labrador) runs to a thrown grenade near it (GrenadeFetch), over open ground, out of its Pen too (clock: fetch seconds, then it gives up and stands). At the grenade it takes it: Flee.")
+        .Note(AnimalState.Flee, "Runs from the threat or the shooter; no clock of its own (calm and alarm timers run beside). Calms down into Idle. A pet only ever runs with a grenade in its mouth, from the thrower (RunOff).")
         .Note(AnimalState.Carried, "A Thief of the Thieves event holds it (no clock: it is moved by the Thief, MoveCarried, and does nothing itself). Let go (Release) it stands; one put down outside its Pen walks home over open ground until it is inside again. Still a hit target: any hit that deals damage kills it.")
         .Note(AnimalState.Thrown, "A vehicle ran it over and it survived (Throw): it flies on the arc the vehicle gave it, then rolls on along the ground with part of that speed; no clock. Coming to rest puts it Down. Still a hit target; another vehicle only changes the arc.")
         .Note(AnimalState.Down, "Lies knocked down where it landed (clock: knockdown_seconds), then gets up: Flee from where the vehicle was (a species that does not flee stands). Run over again it is Thrown again.")
@@ -295,7 +297,7 @@ public sealed partial class Animal : IWorldEntity
         if (State == AnimalState.Down) { if (_fsm.Tick(dt)) GetUp(); return; }
         if (State == AnimalState.Vanish) { if (_fsm.Tick(dt)) FinishVanish(); return; } // runs on even unwatched: it must be somewhere else when seen again
         if (!_world.Watched(Position)) return; // no client holds it: nothing to show, so nothing to simulate (a corpse, a throw and a knockdown above run on)
-        if (_open != null && _world is IPennedWorld pen && pen.Inside(Position.X, Position.Z)) _open = null; // back inside: its own world again
+        if (_open != null && State is not (AnimalState.Fetch or AnimalState.Flee) && _world is IPennedWorld pen && pen.Inside(Position.X, Position.Z)) _open = null; // back inside: its own world again
 
         var threat = Def.Flees ? _world.NearestThreat(Position, Def.FleeRadius) : null;
         if (_alarm.Running)
@@ -317,6 +319,7 @@ public sealed partial class Animal : IWorldEntity
         switch (State)
         {
             case AnimalState.Flee: RunAway(dt, threat is not null); break;
+            case AnimalState.Fetch: RunToFetch(dt); break;
             case AnimalState.Walk: Walk(dt); break;
             default: Rest(dt); break;
         }
@@ -424,6 +427,49 @@ public sealed partial class Animal : IWorldEntity
         StandStill();
         if (_open != null) GoHome();
         return true;
+    }
+
+    // ---- fetching a grenade (GrenadeFetch) ----
+
+    /// <summary>Whether it would run to a grenade now: a look that fetches (<see cref="AnimalDef.FetchesOf"/>), alive and at peace.</summary>
+    public bool CanFetch => Ended == null && Def.FetchesOf(Variant) && State is (AnimalState.Idle or AnimalState.Eat or AnimalState.Sit or AnimalState.Bark or AnimalState.Walk) && _open == null;
+
+    /// <summary>Runs to <paramref name="at"/> (the grenade; told again as it moves). Nothing when it cannot (<see cref="CanFetch"/>) and is not on its way already.</summary>
+    public void Fetch(Vector3 at)
+    {
+        _target = at;
+        if (State == AnimalState.Fetch || !CanFetch) return;
+        _open = (_world as IPennedWorld)?.Open;
+        Go(AnimalState.Fetch, GrenadeFetch.GiveUpSeconds);
+    }
+
+    /// <summary>It has the grenade in its mouth: runs from <paramref name="thrower"/> (gone: the way it faces). Left alone it calms down and, outside its pen, walks home.</summary>
+    public void RunOff(ushort thrower)
+    {
+        if (State != AnimalState.Fetch) return;
+        _alarmFrom = _world.PositionOf(thrower) ?? Position - Forward * 5;
+        _fleeFrom = _alarmFrom;
+        _alarm.Start(_file.AlarmSeconds);
+        _calm.Reset();
+        Go(AnimalState.Flee);
+    }
+
+    /// <summary>The grenade it ran to is gone, or another animal's: it stands.</summary>
+    public void StopFetch() { if (State == AnimalState.Fetch && Ended == null) StandStill(); }
+
+    /// <summary>Where a client draws its mouth while it runs: the front of its body, less the way it runs in the time a client shows it behind the server (a projectile is drawn at the newest snapshot, an animal is not).</summary>
+    public Vector3 DrawnMouth => Position + Forward * (_bodyAhead + _bodyL / 2 - Def.RunSpeed * GrenadeFetch.DrawnBehindSeconds) + Vector3.UnitY * (_bodyH * 0.75f);
+
+    /// <summary>The way it runs, m/s.</summary>
+    public Vector3 RunVelocity => Forward * Def.RunSpeed;
+
+    void RunToFetch(float dt)
+    {
+        if (_fsm.Tick(dt)) { StandStill(); return; }
+        if (_steer.Tick(dt)) _bias = 0;
+        if (Step(TurretMath.YawTo(Position, _target) + _bias, Def.RunSpeed, dt) != Block.Solid || !_steer.Ready) return;
+        _bias = _bias > 0 ? -WalkSteerRad : WalkSteerRad; // as on a walk: turns aside for a moment
+        _steer.Start(SteerSeconds);
     }
 
     // ---- behaviour ----

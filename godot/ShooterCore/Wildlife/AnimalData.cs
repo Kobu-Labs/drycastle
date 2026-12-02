@@ -18,6 +18,10 @@ public sealed class AnimalVariant
     public List<float>? WeightKg { get; set; }
     /// <summary>Where the Body box of this look is centred, metres ahead of the position (see <see cref="AnimalDef.BodyAhead"/>); null: the species'.</summary>
     public float? BodyAhead { get; set; }
+    /// <summary>How often a random pet wears this look, against 1 for any other (a Labrador is rare); at least 0.</summary>
+    public float Weight { get; set; } = 1;
+    /// <summary>This look runs to a thrown grenade and runs off with it (a Labrador, <see cref="GrenadeFetch"/>).</summary>
+    public bool Fetches { get; set; }
 }
 
 /// <summary>Opt-in "sits" behaviour of a species (animals.json, "sit"): from standing it now and then sits for a random while, then stands up again.</summary>
@@ -137,6 +141,19 @@ public sealed class AnimalDef
     /// <summary>The Body box's centre ahead of the position for a variant index (a variant without its own: the species').</summary>
     public float BodyAheadOf(int variant) => variant >= 1 && variant <= Variants.Count && Variants[variant - 1].BodyAhead is { } a ? a : BodyAhead;
 
+    /// <summary>The variant index of a random look: the base model weighs 1, a variant its <see cref="AnimalVariant.Weight"/>. One draw.</summary>
+    public int PickVariant(Random rng)
+    {
+        if (Variants.TrueForAll(v => v.Weight == 1)) return rng.Next(VariantCount);
+        var at = rng.NextDouble() * (1 + Variants.Sum(v => (double)v.Weight)) - 1;
+        for (var i = 0; i < Variants.Count && at >= 0; i++)
+            if ((at -= Variants[i].Weight) < 0) return i + 1;
+        return 0;
+    }
+
+    /// <summary>Whether a variant index runs to a thrown grenade (<see cref="AnimalVariant.Fetches"/>).</summary>
+    public bool FetchesOf(int variant) => variant >= 1 && variant <= Variants.Count && Variants[variant - 1].Fetches;
+
     /// <summary>The variant index of an asset id: a variant's id (1 up), or -1.</summary>
     public int VariantIndex(string asset) => Variants.FindIndex(v => v.Id == asset) is >= 0 and var i ? i + 1 : -1;
 }
@@ -225,6 +242,7 @@ public sealed class AnimalsFile : IVersioned
                     throw new DataFileException($"{F}: {a.Id}: a variant id is lower case letters, digits and underscores, unique in the species");
                 if (v.Id == AnimalVariant.BaseAssetId) throw new DataFileException($"{F}: {a.Id}: variant id \"{AnimalVariant.BaseAssetId}\" is reserved for the base model");
                 if (!v.Model.EndsWith(".glb", StringComparison.Ordinal)) throw new DataFileException($"{F}: {a.Id}: variant {v.Id}: model must be a .glb path in the asset library");
+                if (!(v.Weight >= 0)) throw new DataFileException($"{F}: {a.Id}: variant {v.Id}: weight is not negative");
                 if (v.HitBox is { } vb && (vb.Count != 3 || vb.Any(x => !(x > 0)))) throw new DataFileException($"{F}: {a.Id}: variant {v.Id}: hit_box is [width, height, length], all positive");
                 if (v.WeightKg is { } vw && (a.WeightKg == null || !ValidWeight(vw))) throw new DataFileException($"{F}: {a.Id}: variant {v.Id}: weight_kg is [min, max], 0 < min <= max <= {MaxWeightKg}, and only for a species with weight_kg");
             }

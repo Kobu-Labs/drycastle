@@ -881,5 +881,25 @@
     "light_energy": 0.4,
     "light_range": 2.2,
     "light_at": [0.5, 0.7, 0.5]
+  },
+
+  "labradorite": {
+    "rock_tint": "#4a4e57",
+    "rock_roughness": 0.85,
+    "tint_count": 3,
+    "tint0": "#2e4a6e",
+    "tint1": "#3f7fb0",
+    "tint2": "#5fd0c8",
+    "inclusion_color": "#16233a",
+    "inclusion": 0.5,
+    "crystal_alpha": 0.8,
+    "rim_alpha": 0.2,
+    "crystal_roughness": 0.1,
+    "base_glow": 0.3,
+    "glow_opacity": 0.15,
+    "light": "#6fe0e0",
+    "light_energy": 0.5,
+    "light_range": 2.2,
+    "light_at": [0.5, 0.7, 0.5]
   }
 }

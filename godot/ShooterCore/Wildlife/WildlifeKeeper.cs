@@ -409,7 +409,7 @@ public sealed class WildlifeKeeper : IAnimalHits
     {
         AnimalState.Eat => AnimalPose.Eat,
         AnimalState.Walk => AnimalPose.Walk,
-        AnimalState.Flee => AnimalPose.Run,
+        AnimalState.Flee or AnimalState.Fetch => AnimalPose.Run,
         AnimalState.Thrown or AnimalState.Down or AnimalState.Dead or AnimalState.Carried or AnimalState.Flying or AnimalState.Falling or AnimalState.Crashed or AnimalState.Burning => null, // a Phoenix has no shape: its body box
         _ => AnimalPose.Idle, // Idle, Sit, Bark and Vanish (it stands still; it is no hit target anyway)
     };

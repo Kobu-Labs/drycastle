@@ -464,7 +464,7 @@ internal sealed class AnimalsClient : IStandingBodies
         {
             AnimalState.Eat => Clip(AnimalClip.Eat),
             AnimalState.Walk => Clip(AnimalClip.Walk),
-            AnimalState.Flee => Clip(AnimalClip.Run),
+            AnimalState.Flee or AnimalState.Fetch => Clip(AnimalClip.Run),
             AnimalState.Dead => Clip(AnimalClip.Death),
             AnimalState.Bark => Clip(AnimalClip.Bark),
             _ => Clip(GD.Randf() < 0.25f ? AnimalClip.IdleAlt : AnimalClip.Idle),

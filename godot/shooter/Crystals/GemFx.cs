@@ -3,7 +3,7 @@ using Godot;
 namespace Drycastle.Shooter.Crystals;
 
 /// <summary>
-/// A real-life stone (crystals.md): the crystal rock in the stone's own material and a soft light, no props. Emerald, sapphire and diamond are translucent (<c>shaders/crystal_quartz.gdshader</c>), opal is
+/// A real-life stone (crystals.md): the crystal rock in the stone's own material and a soft light, no props. Emerald, sapphire, diamond and labradorite are translucent (<c>shaders/crystal_quartz.gdshader</c>), opal is
 /// iridescent (<c>shaders/crystal_iridescent.gdshader</c>), agate opaque and banded (<c>shaders/crystal_veined.gdshader</c>). Tunables: data/crystals.json, by id.
 /// </summary>
 public sealed partial class GemFx : CrystalFx
