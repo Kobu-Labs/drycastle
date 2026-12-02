@@ -33,7 +33,7 @@ builddir() { [ "$1" = installed ] && echo "\$HOME/$INSTALL" || echo "\$HOME/$ROO
 # The build's assets: the install's files by link, and from here every file the install lacks or has in another size (a build newer than the install).
 sync_assets() {
   local c=$1 src=${ASSETS:-$here/assets} files
-  files=$([ -d "$src" ] && comm -23 <(cd "$src" && find -L . -type f -printf '%s\t%P\n' | LC_ALL=C sort) <(r "cd \$HOME/$INSTALL/assets && find -L . -type f -printf '%s\t%P\n'" | LC_ALL=C sort) | cut -f2-)
+  files=$([ -d "$src" ] && LC_ALL=C comm -23 <(cd "$src" && find -L . -type f -printf '%s\t%P\n' | LC_ALL=C sort) <(r "cd \$HOME/$INSTALL/assets && find -L . -type f -printf '%s\t%P\n'" | LC_ALL=C sort) | cut -f2-)
   if [ -z "$files" ]; then r "cd \$HOME/$ROOT/builds/$c && rm -rf assets && ln -sfn \$HOME/$INSTALL/assets assets"; return; fi
   r "cd \$HOME/$ROOT/builds/$c && rm -rf assets && cp -rs \$HOME/$INSTALL/assets assets"
   tar -C "$src" -chf - -T - <<< "$files" | zstd -q -T0 | r "zstd -dq | tar -C \$HOME/$ROOT/builds/$c/assets --unlink-first -xf -"
