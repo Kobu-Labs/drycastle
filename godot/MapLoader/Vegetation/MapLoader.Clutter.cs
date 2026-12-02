@@ -156,8 +156,8 @@ public sealed partial class MapLoader
     {
         var result = new Dictionary<string, Mesh>();
         if (!File.Exists(glbPath)) return result;
-        var gltf = new GltfDocument();
-        var state = new GltfState();
+        using var gltf = new GltfDocument(); // released at return: the meshes kept are reference counted on their own
+        using var state = new GltfState();
         if (gltf.AppendFromFile(glbPath, state) != Error.Ok) return result;
         var scene = gltf.GenerateScene(state);
         if (scene == null) return result;

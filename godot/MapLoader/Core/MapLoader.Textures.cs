@@ -91,7 +91,7 @@ public sealed partial class MapLoader
         }
         var file = Path.GetFullPath(Path.Combine(AssetsDir, rel));
         if (_textureMaterials.TryGetValue(file, out var cached)) return cached;
-        var image = File.Exists(file) ? Image.LoadFromFile(file) : null;
+        using var image = File.Exists(file) ? Image.LoadFromFile(file) : null; // the texture holds a copy on the GPU, not the image
         if (image == null || image.IsEmpty())
         {
             if (_missingTextures.Add(id)) Warn($"texture '{id}': cannot load {file}; drawn flat");

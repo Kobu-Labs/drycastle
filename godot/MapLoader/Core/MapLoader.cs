@@ -42,6 +42,8 @@ public sealed partial class MapLoader
     public string RoadsJson { get; private set; } = "";
     /// <summary>Contents of water.json (empty when the map has no water file); parsed by the shooter (ShooterCore.Water).</summary>
     public string WaterJson { get; private set; } = "";
+    /// <summary>Forgets the text of trees.json and water.json (8 and 3 MB on the village) once the load has read it: the shooter, which parses water.json itself; the viewer reads WaterJson after the load and does not call this.</summary>
+    public void DropLoadOnlyJson() { TreesJson = ""; WaterJson = ""; }
     /// <summary>Contents of windows.json, the glass panes of the detailed buildings (empty when the map has none); parsed by the shooter (ShooterCore.MapGlass).</summary>
     public string WindowsJson { get; private set; } = "";
     /// <summary>Contents of bunkers.json, the rooms of the enterable bunkers (empty when the map has none); parsed by the shooter (ShooterCore.Shelters).</summary>

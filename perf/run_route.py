@@ -39,10 +39,17 @@ VARIANTS = {
     "noprepass": ["--perf-noprepass"],  # the flag only labels the run; the setting is an override.cfg written below (OVERRIDE_CFG)
     "mobile-msaa2": ["--perf-msaa", "2"], "mobile-night": ["--perf-msaa", "2", "--perf-hour", "22"],
     "scale75-fsr": ["--perf-scale", "0.75", "--perf-fsr"], "scale85-fsr": ["--perf-scale", "0.85", "--perf-fsr"],
+    "pssm2": ["--perf-pssm", "2"], "pssm1": ["--perf-pssm", "1"], "shadow2048": ["--perf-shadow-size", "2048"], "glow-night": ["--perf-glow-night"],
+    "trees160": ["--perf-tree-range", "160"], "trees120": ["--perf-tree-range", "120"], "lod4": ["--perf-lod-bias", "4"],
+    "thread-separate": [],  # the setting is an override.cfg (OVERRIDE_CFG); route-summary.json flags.thread_model says it took
+    "mobile-noglow": ["--perf-msaa", "0", "--perf-noglow"], "mobile-sky32": ["--perf-msaa", "0", "--perf-sky", "32"], "mobile-noshadow": ["--perf-msaa", "0", "--perf-noshadow"],
+    "mobile-pssm2": ["--perf-msaa", "0", "--perf-pssm", "2"], "mobile-thread-separate": ["--perf-msaa", "0"],
 }
-RENDERER = {"mobile": ["--rendering-method", "mobile"], "compat": ["--rendering-method", "gl_compatibility"], "mobile-msaa2": ["--rendering-method", "mobile"], "mobile-night": ["--rendering-method", "mobile"]}
+RENDERER = {"mobile": ["--rendering-method", "mobile"], "compat": ["--rendering-method", "gl_compatibility"], "mobile-msaa2": ["--rendering-method", "mobile"], "mobile-night": ["--rendering-method", "mobile"],
+            **{v: ["--rendering-method", "mobile"] for v in ["mobile-noglow", "mobile-sky32", "mobile-noshadow", "mobile-pssm2", "mobile-thread-separate"]}}
 # project-setting overrides a variant needs at start: written as override.cfg beside the exported exe (or in the project folder without --exe), removed after the run
-OVERRIDE_CFG = {"noprepass": "[rendering]\n\ndriver/depth_prepass/enable=false\n"}
+OVERRIDE_CFG = {"noprepass": "[rendering]\n\ndriver/depth_prepass/enable=false\n",
+                "thread-separate": "[rendering]\n\ndriver/threads/thread_model=2\n", "mobile-thread-separate": "[rendering]\n\ndriver/threads/thread_model=2\n"}
 
 
 def gpu_state_of(csv):
