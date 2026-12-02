@@ -106,7 +106,7 @@ public sealed class MapStrikes
     /// <summary>The live strikes at <paramref name="now"/> (the list is the object's own; do not keep it).</summary>
     public IReadOnlyList<Strike> Live(double now)
     {
-        _strikes.RemoveAll(s => s.Until <= now);
+        for (var i = _strikes.Count - 1; i >= 0; i--) if (_strikes[i].Until <= now) _strikes.RemoveAt(i); // no closure: read every frame
         return _strikes;
     }
 
