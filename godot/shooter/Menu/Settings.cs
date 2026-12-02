@@ -22,6 +22,8 @@ public sealed class GameSettings
     public int Msaa = 2; // index into MsaaNames: 0 off, 1 2x, 2 4x, 3 8x
     /// <summary>Display brightness: exposure multiplier on the day/night lighting (1 = as designed).</summary>
     public float Brightness = 1f;
+    /// <summary>The renderer, index into <see cref="RendererMethods"/>: 0 Quality (Forward+), 1 Performance (Mobile; #446). The engine reads it only at start (<see cref="WriteRendererOverride"/>).</summary>
+    public int Renderer;
     // audio (0..1 per bus, same order as Buses)
     public float[] Volume = { 0.8f, 0.7f, 0.8f, 0.8f };
     // gameplay
@@ -41,6 +43,14 @@ public sealed class GameSettings
     public BindingMap Keys = InputBindings.NewMap();
 
     public static readonly string[] MsaaNames = { "Off", "2x", "4x", "8x" };
+    /// <summary>Godot's rendering methods behind <see cref="Renderer"/>, same order as the Quality / Performance choice.</summary>
+    public static readonly string[] RendererMethods = { "forward_plus", "mobile" };
+    /// <summary>
+    /// The project-settings override the engine loads at start, before it picks the renderer: project.godot names it in
+    /// application/config/project_settings_override. Exported game, launcher start and a direct start alike read it; the editor
+    /// ignores it; a <c>--rendering-method</c> on the command line (perf/run_route.py) still wins. <see cref="Save"/> writes it.
+    /// </summary>
+    public const string RendererOverridePath = "user://renderer_override.cfg";
     /// <summary>The MSAA of a new install (no settings file yet): 2x. An existing file keeps its saved value, or the old 4x default when it has none.</summary>
     public const int NewInstallMsaa = 1;
 
@@ -58,7 +68,7 @@ public sealed class GameSettings
     }
 
     public bool SameAs(GameSettings o) =>
-        Fullscreen == o.Fullscreen && VSync == o.VSync && Msaa == o.Msaa && Brightness == o.Brightness && Volume.SequenceEqual(o.Volume)
+        Fullscreen == o.Fullscreen && VSync == o.VSync && Msaa == o.Msaa && Renderer == o.Renderer && Brightness == o.Brightness && Volume.SequenceEqual(o.Volume)
         && Sensitivity == o.Sensitivity && InvertY == o.InvertY && Fov == o.Fov && ShowCrosshair == o.ShowCrosshair && ShowFps == o.ShowFps
         && MinimapSize == o.MinimapSize && MinimapOpacity == o.MinimapOpacity && MinimapZoom == o.MinimapZoom
         && UiScale == o.UiScale && ReduceMotion == o.ReduceMotion && ColorBlind == o.ColorBlind && Keys.SameAs(o.Keys);
@@ -73,6 +83,7 @@ public sealed class GameSettings
             s.VSync = (bool)cf.GetValue("graphics", "vsync", true);
             s.Msaa = Math.Clamp((int)cf.GetValue("graphics", "msaa", 2), 0, MsaaNames.Length - 1);
             s.Brightness = SettingsRanges.ClampBrightness((float)(double)cf.GetValue("graphics", "brightness", 1.0));
+            s.Renderer = Math.Max(0, Array.IndexOf(RendererMethods, cf.GetValue("graphics", "renderer", RendererMethods[0]).AsString()));
             for (var i = 0; i < Buses.Length; i++)
                 s.Volume[i] = SettingsRanges.ClampVolume((float)(double)cf.GetValue("audio", Buses[i].ToLowerInvariant(), (double)s.Volume[i]));
             s.Sensitivity = SettingsRanges.ClampSens((float)(double)cf.GetValue("gameplay", "sensitivity", 1.0));
@@ -100,6 +111,7 @@ public sealed class GameSettings
         cf.SetValue("graphics", "vsync", VSync);
         cf.SetValue("graphics", "msaa", Msaa);
         cf.SetValue("graphics", "brightness", (double)SettingsRanges.ClampBrightness(Brightness));
+        cf.SetValue("graphics", "renderer", RendererMethods[Renderer]);
         for (var i = 0; i < Buses.Length; i++) cf.SetValue("audio", Buses[i].ToLowerInvariant(), (double)Volume[i]);
         cf.SetValue("gameplay", "sensitivity", (double)SettingsRanges.ClampSens(Sensitivity));
         cf.SetValue("gameplay", "invert_y", InvertY);
@@ -114,7 +126,19 @@ public sealed class GameSettings
         cf.SetValue("accessibility", "colour_blind", ColorBlind);
         foreach (var a in Keys.Actions) cf.SetValue("controls", a, Keys.Get(a).ToString());
         cf.Save(Path);
+        WriteRendererOverride(Renderer);
     }
+
+    /// <summary>Writes <see cref="RendererOverridePath"/> for <paramref name="renderer"/>: the choice takes effect at the next start.</summary>
+    static void WriteRendererOverride(int renderer)
+    {
+        using var f = Godot.FileAccess.Open(RendererOverridePath, Godot.FileAccess.ModeFlags.Write);
+        if (f == null) { GD.PrintErr($"settings: cannot write {RendererOverridePath}: {Godot.FileAccess.GetOpenError()}"); return; }
+        f.StoreString($"; Written by the game's settings (Graphics > Renderer); read by the engine at start.\n[rendering]\n\nrenderer/rendering_method=\"{RendererMethods[renderer]}\"\n");
+    }
+
+    /// <summary>The renderer this process runs with: an index into <see cref="RendererMethods"/>, or -1 (headless, Compatibility).</summary>
+    public static int RunningRenderer => Array.IndexOf(RendererMethods, RenderingServer.GetCurrentRenderingMethod());
 
     /// <summary>Makes <paramref name="s"/> the live settings and applies every side effect (window, audio buses, input map, theme).</summary>
     public static void Apply(GameSettings s, bool notify = true)
@@ -135,7 +159,13 @@ public sealed class GameSettings
             DisplayServer.WindowSetMode(s.Fullscreen ? DisplayServer.WindowMode.Fullscreen : DisplayServer.WindowMode.Windowed);
             DisplayServer.WindowSetVsyncMode(s.VSync ? DisplayServer.VSyncMode.Enabled : DisplayServer.VSyncMode.Disabled);
             if (Engine.GetMainLoop() is SceneTree t)
+            {
+                // Mobile draws 3D into a 10-bit buffer that holds 0..2 only: lit lamp lenses (4-16) and lamp-lit ground at night exposure 0.2 would clip
+                // and lose their bloom. HDR 2D gives it the same half-float buffer Forward+ always has (#446).
+                var hdr = RunningRenderer == 1;
+                if (t.Root.UseHdr2D != hdr) t.Root.UseHdr2D = hdr;
                 t.Root.Msaa3D = s.Msaa switch { 1 => Viewport.Msaa.Msaa2X, 2 => Viewport.Msaa.Msaa4X, 3 => Viewport.Msaa.Msaa8X, _ => Viewport.Msaa.Disabled };
+            }
         }
         if (notify) Changed?.Invoke();
     }
