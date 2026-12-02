@@ -19,7 +19,7 @@ public sealed class GrenadeFetch
     /// <summary>A dog this near (m, flat; more than its turning circle at a run) takes it, if it is no farther than <see cref="TakeUpDownM"/> above or below.</summary>
     public const float TakeM = 1.3f, TakeUpDownM = 1.2f;
     /// <summary>The fuse once the dog has it: long enough to see it run off.</summary>
-    public const float CarrySeconds = 2.5f;
+    public const float CarrySeconds = 5f;
     /// <summary>A dog that has not reached the grenade by then gives up (longer than any fuse).</summary>
     public const float GiveUpSeconds = 5f;
     /// <summary>How far behind the server a client draws an animal, seconds (the interpolation delay).</summary>
