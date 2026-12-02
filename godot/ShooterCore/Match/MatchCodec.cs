@@ -316,7 +316,12 @@ public sealed class ClientMatchState
     /// <summary>Target dummies are not on the scoreboard; their names come from the roster (#148).</summary>
     public void NameTarget(ushort id, string name) => _targetNames[id] = name;
 
-    public string NameOf(ushort id) => Rows.FirstOrDefault(r => r.Id == id).Name ?? (_targetNames.TryGetValue(id, out var t) ? t : $"#{id}");
+    public string NameOf(ushort id)
+    {
+        string? name = null; // a loop, not FirstOrDefault: a closure, a delegate and an enumerator per call (the minimap names every squad mate each frame)
+        for (var i = 0; i < Rows.Count; i++) if (Rows[i].Id == id) { name = Rows[i].Name; break; }
+        return name ?? (_targetNames.TryGetValue(id, out var t) ? t : $"#{id}");
+    }
 
     public string ScoreboardText(double now)
     {

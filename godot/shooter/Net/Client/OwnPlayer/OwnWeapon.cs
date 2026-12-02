@@ -61,7 +61,8 @@ internal sealed class OwnWeapon
         if (!PredictionOn || a.Slot < 1 || a.Slot > _ctx.Weapons!.Weapons.Count) return;
         if (a.Slot != _pSlot) { _pSlot = a.Slot; ClearReload(); } // a reload belongs to the weapon it started on
         while (_predShots.Count > 0 && _ctx.Now - _predShots.Peek() > 0.6) _predShots.Dequeue();
-        var inFlight = _predShots.Count(t => _ctx.Now - t < 0.25); // shots sent but not yet counted by this message
+        var inFlight = 0; // shots sent but not yet counted by this message (a loop: LINQ Count made a closure, a delegate and an enumerator per ammo message)
+        foreach (var t in _predShots) if (_ctx.Now - t < 0.25) inFlight++;
         _pMag = Math.Max(0, a.Slots[a.Slot - 1].Mag - inFlight);
     }
 
