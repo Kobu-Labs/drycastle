@@ -37,7 +37,7 @@ Older numbers (T1200 laptop, VPS fights: `client-64-bots.md`) do not compare wit
 ## Baseline, 2026-12-02
 
 Builds: RC = `release-0.17v` at `ce8d85ab`; "perf" = `perf-client-0.17v` at `70af1d69` (the port of the November tickets, the triangle cuts, the
-renderer setting); "fixes" = the same branch after the 2026-12-02 fixes (`e7733bcb` in run 1, `f2a49200` in run 2).
+renderer setting); "fixes" = the same branch after the 2026-12-02 fixes (`e7733bcb` in run 1, `f2a49200` in run 2, `0586f27c` in run 3); "final" = its state at the end of the day, with the last allocation fixes.
 
 ### Route, 3 runs each (GPU ms per frame, each run)
 
@@ -51,18 +51,18 @@ Draws per view are the same in perf and fixes; the fixes run started 3 C warmer 
 
 ### Fight, 64 bots (median of the 10 s windows)
 
-| | RC | perf, run 1 | perf, run 2 | fixes, run 1 | fixes, run 2 |
-|---|---|---|---|---|---|
-| fps | 67.0 | 93.9 | 97.8 | 105 | 109 |
-| Frame p50, ms | 13.75 | 9.25 | 8.50 | 8.50 | 7.50 |
-| Frame p99, ms | 28.6 | 24.0 | 20.3 | 19.5 | 22.0 |
-| Allocation, MB/s | 8.93 | 7.05 | 7.43 | 2.95 | 2.67 |
-| Collections per 10 s | 5 | 4 | 4 | 2 | 2 |
-| GC pause per 10 s, ms | 91.7 | 74.9 | 65.0 | 46.3 | 54.3 |
-| Scripts, all scopes of the RC's set, ms per frame | 2.20 | 1.70 | 1.62 | 1.15 | 1.25 |
-| Creatures (animals, flocks, citizens, gang), ms per frame | 0.41 | 0.40 | 0.38 | 0.15 | 0.15 |
-| Event handling, ms per frame | 0.60 | 0.18 | 0.15 | 0.13 | 0.13 |
-| Process memory, MB | 5475 | 5593 | 5437 | 5344 | 5477 |
+| | RC | perf, run 1 | perf, run 2 | fixes, run 1 | fixes, run 2 | fixes, run 3 | final |
+|---|---|---|---|---|---|---|---|
+| fps | 67.0 | 93.9 | 97.8 | 105 | 109 | 103 | 112 |
+| Frame p50, ms | 13.75 | 9.25 | 8.50 | 8.50 | 7.50 | 6.75 | 6.75 |
+| Frame p99, ms | 28.6 | 24.0 | 20.3 | 19.5 | 22.0 | 28.0 | 22.3 |
+| Allocation, MB/s | 8.93 | 7.05 | 7.43 | 2.95 | 2.67 | 2.48 | 1.56 |
+| Collections per 10 s | 5 | 4 | 4 | 2 | 2 | 1 | 1 |
+| GC pause per 10 s, ms | 91.7 | 74.9 | 65.0 | 46.3 | 54.3 | 40.5 | 47.7 |
+| Scripts, all scopes of the RC's set, ms per frame | 2.20 | 1.70 | 1.62 | 1.15 | 1.25 | 1.3 | 1.15 |
+| Creatures (animals, flocks, citizens, gang), ms per frame | 0.41 | 0.40 | 0.38 | 0.15 | 0.15 | - | 0.15 |
+| Event handling, ms per frame | 0.60 | 0.18 | 0.15 | 0.13 | 0.13 | - | 0.14 |
+| Process memory, MB | 5475 | 5593 | 5437 | 5344 | 5477 | - | 5404 |
 
 "Scripts" leaves out the scopes that exist only in the fixes build (world_stream, anim, hud_other, minimap_draw), which time work the other builds also do but do not report.
 
@@ -78,9 +78,28 @@ Draws per view are the same in perf and fixes; the fixes run started 3 C warmer 
 
 The frame is bound by drawing, also on this machine. Scripts are a fifth of it.
 
+### What is left of the allocation (final build, kB per second)
+
+net_events 163, players 104, hud 80, the rest under 50 each; the tree and grass streamer went from 1036 to 4. One collection per 10 s is left, and it
+pauses for about 45 ms: fewer hitches than the RC's five, not shorter ones.
+
+### Render settings, route, Forward+ unless said (`eb49c41d`, 1 run each, same session)
+
+| Variant | GPU ms | Against base | Draws p50 | Note |
+|---|---|---|---|---|
+| base | 3.27 | | 1676 | |
+| no glow (`noglow`) | 2.85 | -13 % | 1676 | daytime bloom on muzzle flashes and tracers goes |
+| sky reflection map 32, incremental (`sky32`) | 2.94 | -10 % | 1676 | |
+| 2 shadow cascades (`pssm2`) | 3.24 | -1 % | 1495 | fewer draws, the card does not care here |
+| render thread separate (`thread-separate`) | 3.31 | +1 % | 1676 | nothing on the route; in the fight 118 fps against 109 (one run), frame p99 no better |
+| no depth prepass (`noprepass`) | 3.37 | +3 % | 1781 | worse on this card (it helped on the T1200 in November) |
+| Mobile, MSAA 2x | 2.02 | -38 % | 1693 | |
+| Mobile, MSAA off, render thread separate | 1.89 | -42 % | 1598 | |
+
 ## Traps
 
 - Every build aborts on exit after the scripted play (exit 134 or a kill): the run is good when the log has its 29 windows.
 - `release-0.17v` moves during a day: name the commit, not the branch.
 - The RC's protocol (93) is not the live server's (90): a build can only fight a server of its own commit, which is what the fight test does.
+- The machine is on wifi: an ssh session dropped twice in one day. The run then ends with no data and may leave a game running there (`pgrep -x drycastle-shoot` there, kill it, run again).
 - Ping is 0 in the fight test: net numbers do not compare with the VPS runs.
