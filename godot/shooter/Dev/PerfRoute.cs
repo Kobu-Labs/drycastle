@@ -33,11 +33,17 @@ public partial class PerfRoute : Node
     public float Scale = -1;
     /// <summary>--perf-hour H: the day clock frozen at hour H (default: the start hour, so the sun does not drift over the route; -1 = default). --perf-noshadow is honoured by DayNightCycle (ForceNoShadow).
     /// --perf-flatsky: background colour instead of the sky. --perf-sky N: sky radiance size N (32..2048) with Incremental process mode. --perf-shadowq hard|verylow|low: directional soft shadow filter quality.
-    /// --perf-nolights: the pooled lamp spots invisible. --perf-fsr: FSR1 upscaling for --perf-scale. (--perf-nomerge, --perf-lambert and --perf-noprepass act at map load / start: Shooter.cs, MapLoader, run_route.py.)</summary>
+    /// --perf-nolights: the pooled lamp spots invisible. --perf-fsr: FSR1 upscaling for --perf-scale. (--perf-nomerge, --perf-lambert, --perf-tree-range M and --perf-noprepass act at map load / start: Shooter.cs, MapLoader, run_route.py.)</summary>
     public double Hour = -1;
     public bool FlatSky, NoLights, Fsr;
     public int SkyRadiance;
     public string ShadowQ = "";
+    /// <summary>--perf-pssm 4|2|1: the sun's shadow splits (1 = orthogonal). --perf-shadow-size N: the directional shadow map size. --perf-glow-night: glow only while NightFactor > 0.
+    /// --perf-lod-bias X: the mesh LOD threshold in pixels (the viewport's mesh_lod_threshold, project default 1).</summary>
+    public int Pssm, ShadowSize;
+    public bool GlowNight;
+    public float LodBias = -1;
+    readonly List<Godot.Environment> _glowEnvs = new();
     public List<Vector3> Anchors = new(); // --perf-anchors "x,y,z;x,y,z" (Godot axes): the viewpoints, e.g. deep in a forest, where no spawn point is
     double _blastAcc;
     readonly Random _rng = new(7);
@@ -79,11 +85,14 @@ public partial class PerfRoute : Node
             cycle.ForceNoShadow = NoShadow;
         }
         StreetLamps.PerfNoLights = NoLights;
+        if (ShadowSize > 0) RenderingServer.DirectionalShadowAtlasSetSize(ShadowSize, ProjectSettings.GetSetting("rendering/lights_and_shadows/directional_shadow/16_bits", true).AsBool());
+        if (LodBias > 0) GetTree().Root.MeshLodThreshold = LodBias;
         if (ShadowQ.Length > 0)
             RenderingServer.DirectionalSoftShadowFilterSetQuality(ShadowQ switch { "hard" => RenderingServer.ShadowQuality.Hard, "verylow" => RenderingServer.ShadowQuality.SoftVeryLow, "low" => RenderingServer.ShadowQuality.SoftLow, "medium" => RenderingServer.ShadowQuality.SoftMedium, _ => RenderingServer.ShadowQuality.SoftLow });
         foreach (var we in GetTree().Root.FindChildren("*", "WorldEnvironment", true, false).OfType<WorldEnvironment>())
         {
             if (NoGlow && we.Environment != null) we.Environment.GlowEnabled = false;
+            else if (GlowNight && we.Environment != null) _glowEnvs.Add(we.Environment); // switched every frame in _Process
             if (NoFog && we.Environment != null) we.Environment.FogEnabled = false;
             if (FlatSky && we.Environment != null) { we.Environment.BackgroundMode = Godot.Environment.BGMode.Color; we.Environment.BackgroundColor = new Color(0.72f, 0.84f, 0.95f); }
             if (SkyRadiance > 0 && we.Environment?.Sky is { } sky)
@@ -97,6 +106,7 @@ public partial class PerfRoute : Node
         {
             if (NoShadow) l.ShadowEnabled = false;
             if (ShadowDist > 0) l.DirectionalShadowMaxDistance = ShadowDist;
+            if (Pssm > 0) l.DirectionalShadowMode = Pssm switch { 1 => DirectionalLight3D.ShadowMode.Orthogonal, 2 => DirectionalLight3D.ShadowMode.Parallel2Splits, _ => DirectionalLight3D.ShadowMode.Parallel4Splits };
         }
     }
 
@@ -140,6 +150,7 @@ public partial class PerfRoute : Node
     {
         _frame++;
         if (!_applied && _frame > 2) Apply();
+        foreach (var env in _glowEnvs) env.GlowEnabled = (DayNightCycle.Current?.NightFactor ?? 0f) > 0f;
         if (_view < 0)
         {
             _tWarm += delta;
@@ -206,7 +217,7 @@ public partial class PerfRoute : Node
         var res = new Dictionary<string, object>
         {
             ["tag"] = Tag, ["hide"] = Hide, ["hidden_nodes"] = _hidden, ["scale_3d"] = GetTree().Root.Scaling3DScale, ["views"] = _anchors.Count * 4, ["frames_measured"] = _s.Count, ["renderer"] = RenderingServer.GetCurrentRenderingMethod(), ["hour"] = DayNightCycle.Current?.FreezeHour ?? -1.0, ["prepass"] = ProjectSettings.GetSetting("rendering/driver/depth_prepass/enable", true).ToString(), ["scale_mode"] = GetTree().Root.Scaling3DMode.ToString(),
-            ["flags"] = new { noshadow = NoShadow, flatsky = FlatSky, sky_radiance = SkyRadiance, shadowq = ShadowQ, nolights = NoLights, fsr = Fsr, lambert = Drycastle.MapLoader.MapLoader.PerfLambert, merge = Map.MergeChunkMeshes, ranges = Map.UseDrawRanges }, ["merge_counts"] = Map.MergeCounts,
+            ["flags"] = new { noshadow = NoShadow, flatsky = FlatSky, sky_radiance = SkyRadiance, shadowq = ShadowQ, nolights = NoLights, fsr = Fsr, pssm = Pssm, shadow_size = ShadowSize, glow_night = GlowNight, lod_bias = LodBias, tree_near_m = System.Environment.GetEnvironmentVariable("DRYCASTLE_PACK_NEAR_M") ?? "", thread_model = ProjectSettings.GetSetting("rendering/driver/threads/thread_model", 1).ToString(), lambert = Drycastle.MapLoader.MapLoader.PerfLambert, merge = Map.MergeChunkMeshes, ranges = Map.UseDrawRanges }, ["merge_counts"] = Map.MergeCounts,
             ["adapter"] = RenderingServer.GetVideoAdapterName(), ["resolution"] = $"{DisplayServer.WindowGetSize().X}x{DisplayServer.WindowGetSize().Y}",
             ["msaa"] = GetTree().Root.Msaa3D.ToString(), ["vsync"] = DisplayServer.WindowGetVsyncMode().ToString(),
             ["ms_to_route_ready"] = _startMs, ["frame_ms"] = Stats(_s.Select(x => x.Ms).ToList()), ["fps_mean"] = 1000.0 / Math.Max(0.001, _s.Count == 0 ? 1 : _s.Average(x => x.Ms)),
