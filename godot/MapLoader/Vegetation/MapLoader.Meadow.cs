@@ -30,6 +30,7 @@ public sealed partial class MapLoader
     Dictionary<string, Mesh> _meadowMeshes = new();
     readonly Dictionary<(int Tx, int Ty, int Layer), MeadowTile> _meadowTiles = new();
     readonly Dictionary<string, Stack<MultiMeshInstance3D>> _meadowPool = new();
+    readonly Dictionary<MultiMeshInstance3D, string> _meadowKindOf = new(); // the pool key of every MultiMesh node made
     readonly Stack<MeshInstance3D> _meadowMergedPool = new();
     readonly Dictionary<string, KindArrays?> _kindArrays = new();
     int[] _meadowLive = Array.Empty<int>();
@@ -72,6 +73,7 @@ public sealed partial class MapLoader
         _meadow = null;
         _meadowTiles.Clear();
         _meadowPool.Clear();
+        _meadowKindOf.Clear();
         _meadowMergedPool.Clear();
         _kindArrays.Clear();
         _meadowTrees = null;
@@ -170,9 +172,9 @@ public sealed partial class MapLoader
 
         float Dist(int tx, int ty) => MathF.Sqrt(MathF.Pow((tx + 0.5f) * tileM - fx, 2) + MathF.Pow((ty + 0.5f) * tileM - fy, 2));
 
-        var sw = Stopwatch.StartNew();
+        var t0 = Stopwatch.GetTimestamp(); // not a Stopwatch object: this runs every frame
         var builds = 0;
-        while (_meadowCursor < _meadowWanted.Count && builds < MeadowSettings.MaxBuildsPerCall && sw.Elapsed.TotalMilliseconds < MeadowSettings.BudgetMs)
+        while (_meadowCursor < _meadowWanted.Count && builds < MeadowSettings.MaxBuildsPerCall && Stopwatch.GetElapsedTime(t0).TotalMilliseconds < MeadowSettings.BudgetMs)
         {
             var (_, tx, ty, li) = _meadowWanted[_meadowCursor++];
             if (_meadowTiles.ContainsKey((tx, ty, li))) continue;
@@ -358,7 +360,7 @@ public sealed partial class MapLoader
                 VisibilityRangeEndMargin = ClutterSettings.FadeMarginM,
                 VisibilityRangeFadeMode = GeometryInstance3D.VisibilityRangeFadeModeEnum.Self,
             };
-            node.SetMeta("kind", kind); // Godot renames duplicate sibling names, so the pool key is not read from the name
+            _meadowKindOf[node] = kind; // Godot renames duplicate sibling names, so the pool key is not read from the name (nor from a meta: a string and a StringName per freed node)
             _meadowRoot!.AddChild(node);
         }
         node.Multimesh.InstanceCount = count;
@@ -373,7 +375,7 @@ public sealed partial class MapLoader
         {
             node.Visible = false;
             if (node is MeshInstance3D merged) { merged.Mesh = null; _meadowMergedPool.Push(merged); }
-            else _meadowPool[node.GetMeta("kind").AsString()].Push((MultiMeshInstance3D)node);
+            else { var mmi = (MultiMeshInstance3D)node; _meadowPool[_meadowKindOf[mmi]].Push(mmi); }
         }
     }
 

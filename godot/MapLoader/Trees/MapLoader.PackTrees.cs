@@ -113,6 +113,7 @@ public sealed partial class MapLoader
     readonly Dictionary<string, Dictionary<string, string?>> _packFiles = new(); // pack name -> model name -> GLB file
     readonly HashSet<string> _packAbsent = new(); // packs the config names that are not installed
     readonly List<PackModelMesh> _packModels = new();
+    PackModelMesh[] _packModelArray = Array.Empty<PackModelMesh>(); // _packModels for the workers (read only there), copied again only when a model is added
     readonly Dictionary<string, int> _packModelIds = new(); // "pack/name" -> index into _packModels, -1 = not in the pack
     readonly List<ShaderMaterial> _packMaterials = new();
     readonly Dictionary<string, int> _packMaterialIds = new();
@@ -140,6 +141,7 @@ public sealed partial class MapLoader
     /// <summary>Pri: distance to the stretch from the focus to where it is heading (build order, what is wanted); D: distance to the focus (what is shown, the cut).</summary>
     readonly List<(float Pri, float D, PackLayerKind Kind, int Tx, int Ty)> _packWanted = new();
     readonly List<(int Tx, int Ty)> _packScratch = new();
+    readonly List<(int Tx, int Ty, float Dist)> _packNear = new();
     readonly List<float> _packUnbuilt = new(), _packUnderUnbuilt = new(), _packUnderFarUnbuilt = new(), _packCardUnbuilt = new();
     Vector2 _packFocus; // world x, z of the last step
     NVector2? _packLastFocus; // map metres, for the speed
@@ -227,7 +229,7 @@ public sealed partial class MapLoader
         _packRoot = null;
         _packCfg = null;
         _packDirs.Clear(); _packFiles.Clear(); _packAbsent.Clear();
-        _packModels.Clear(); _packModelIds.Clear();
+        _packModels.Clear(); _packModelIds.Clear(); _packModelArray = Array.Empty<PackModelMesh>();
         _packMaterials.Clear(); _packMaterialIds.Clear();
         _packSets = null; _packTags = Array.Empty<PackTreeTag>();
         _packTreeTiles = new();
@@ -608,7 +610,7 @@ public sealed partial class MapLoader
                 var col = mat.GetShaderParameter("albedo_colour").VariantType == Variant.Type.Nil ? Colors.White : mat.GetShaderParameter("albedo_colour").AsColor();
                 materials[surface.Material] = new CardMaterial(tex, new System.Numerics.Vector4(col.R, col.G, col.B, col.A), mat.GetShaderParameter("scissor").AsSingle());
             }
-        var models = _packModels.ToArray();
+        var models = PackModelArray();
         var list = ids.ToList();
         var cards = cfg.Cards;
         _packCardJob = Task.Run(() => CardPainter.Build(models, list, materials, cards));
@@ -766,7 +768,8 @@ public sealed partial class MapLoader
             => (kind == PackLayerKind.Cards ? _packCardTiles : _packTiles).TryGetValue(key, out tile) ? tile.Peek(kind) : null;
 
         _packWanted.Clear();
-        foreach (var (tx, ty, _) in PackTreeMath.TilesNear(fx, fy, c.NearM + c.AheadM + leadLen + PackSkipStepM, c.TileM)) // the step more only measures the slack
+        PackTreeMath.TilesNear(fx, fy, c.NearM + c.AheadM + leadLen + PackSkipStepM, c.TileM, _packNear); // the step more only measures the slack
+        foreach (var (tx, ty, _) in _packNear)
         {
             if (!_packTileSet.Contains((tx, ty))) continue;
             var (pri, d) = DistTo((tx, ty), c.TileM);
@@ -837,17 +840,17 @@ public sealed partial class MapLoader
             foreach (var t in _packCardTiles.Values) foreach (var (kind, l) in t.Layers()) SettlePackLayer(l, kind);
         }
 
-        var sw = Stopwatch.StartNew(); // at least one surface per call, then until the budget is spent
+        var t0 = Stopwatch.GetTimestamp(); // at least one surface per call, then until the budget is spent (not a Stopwatch object: every frame)
         foreach (var (_, _, kind, tx, ty) in _packWanted)
         {
             if (LayerOf(kind, (tx, ty), out var tile) is not { } l || !l.State.Is(PackLayerState.Handing)) continue;
             while (l.Commit.Count > 0)
             {
                 CommitPackSurface(tile!, l, kind, l.Commit.Dequeue());
-                if (sw.Elapsed.TotalMilliseconds >= c.BudgetMs) break;
+                if (Stopwatch.GetElapsedTime(t0).TotalMilliseconds >= c.BudgetMs) break;
             }
             if (l.Commit.Count == 0) l.State.Enter(PackLayerState.Ready);
-            if (sw.Elapsed.TotalMilliseconds >= c.BudgetMs) break;
+            if (Stopwatch.GetElapsedTime(t0).TotalMilliseconds >= c.BudgetMs) break;
         }
 
         foreach (var (key, t) in _packTiles)
@@ -919,10 +922,18 @@ public sealed partial class MapLoader
     (TreeInstance[] Trees, PackTreeTag[] Tags, PackGroundObject[] Objs, NVector3 Centre) PackTileInput((int Tx, int Ty) key, float tileM,
         Dictionary<(int Tx, int Ty), List<int>> treeTiles, Dictionary<(int Tx, int Ty), List<int>> objectTiles)
     {
-        var treeIds = treeTiles.TryGetValue(key, out var ti) ? ti : null;
-        var trees = treeIds?.Select(i => _trees[i]).ToArray() ?? Array.Empty<TreeInstance>();
-        var tags = treeIds?.Select(i => _packTags[i]).ToArray() ?? Array.Empty<PackTreeTag>();
-        var objs = objectTiles.TryGetValue(key, out var oi) ? oi.Select(i => _packObjs[i]).ToArray() : Array.Empty<PackGroundObject>();
+        // plain loops: a LINQ Select over a lambda on this was a delegate and an iterator per array per tile
+        var trees = Array.Empty<TreeInstance>(); var tags = Array.Empty<PackTreeTag>(); var objs = Array.Empty<PackGroundObject>();
+        if (treeTiles.TryGetValue(key, out var ti) && ti.Count > 0)
+        {
+            trees = new TreeInstance[ti.Count]; tags = new PackTreeTag[ti.Count];
+            for (var k = 0; k < ti.Count; k++) { trees[k] = _trees[ti[k]]; tags[k] = _packTags[ti[k]]; }
+        }
+        if (objectTiles.TryGetValue(key, out var oi) && oi.Count > 0)
+        {
+            objs = new PackGroundObject[oi.Count];
+            for (var k = 0; k < oi.Count; k++) objs[k] = _packObjs[oi[k]];
+        }
         return (trees, tags, objs, new NVector3((key.Tx + 0.5f) * tileM, 0, -(key.Ty + 0.5f) * tileM));
     }
 
@@ -931,7 +942,7 @@ public sealed partial class MapLoader
         var (trees, tags, objs, centre) = PackTileInput(key, c.TileM, _packTreeTiles, _packObjectTiles);
         var model = TreeModel;
         var sets = _packSets!;
-        var models = _packModels.ToArray();
+        var models = PackModelArray();
         var objKinds = new Dictionary<string, GroundKindModels>(_packObjKinds);
         var groundModel = _packGround?.Model ?? new GroundModel();
         var tile = _packTiles[key] = new PackTile { Centre = new Vector3(centre.X, 0, centre.Z) };
@@ -947,7 +958,7 @@ public sealed partial class MapLoader
         var (trees, tags, objs, centre) = PackTileInput(key, c.Cards.TileM, _packCardTreeTiles, _packCardObjectTiles);
         var model = TreeModel;
         var sets = _packSets!;
-        var models = _packModels.ToArray();
+        var models = PackModelArray();
         var objKinds = new Dictionary<string, GroundKindModels>(_packObjKinds);
         var groundModel = _packGround?.Model ?? new GroundModel();
         var cards = _packCards;
@@ -964,7 +975,7 @@ public sealed partial class MapLoader
     {
         var l = tile.Of(kind);
         if (PlanUndergrowth(c, key) is not { } input) { l.State.Enter(PackLayerState.Ready); return; }
-        var models = _packModels.ToArray();
+        var models = PackModelArray();
         var kinds = !_packUnderFarOn ? _packUnder : kind == PackLayerKind.UnderFar ? _packUnderFar : _packUnderNear;
         var centre = new NVector3(tile.Centre.X, 0, tile.Centre.Z);
         l.Job = Task.Run(() => BuildPackUndergrowthData(c, models, kinds, input, centre, key));
@@ -984,14 +995,13 @@ public sealed partial class MapLoader
         int gx0 = (int)MathF.Floor(x0 / cell), gx1 = (int)MathF.Ceiling(x1 / cell), gy0 = (int)MathF.Floor(y0 / cell), gy1 = (int)MathF.Ceiling(y1 / cell);
         int w = gx1 - gx0, h = gy1 - gy0;
         var cellsOf = new Dictionary<int, bool[]>(); // mix -> its cells, made when the first one is seen
-        var wanted = _packUnder.Select(x => x.Mix).ToHashSet();
         try
         {
             for (var gy = gy0; gy < gy1; gy++)
                 for (var gx = gx0; gx < gx1; gx++)
                 {
                     var mix = m.Zone(gx, gy) >> 4;
-                    if (!wanted.Contains(mix)) continue;
+                    if (!UnderWants(mix)) continue;
                     var on = false; // on the raster at all: free ground (no building, road, water), see detail/meadow.py
                     for (var li = 0; li < m.Layers.Count && !on; li++) on = m.Density(li, gx, gy) > 0;
                     if (!on) continue;
@@ -1011,9 +1021,35 @@ public sealed partial class MapLoader
                         var t = _trees[i];
                         if (t.X >= x0 - margin && t.X < x1 + margin && t.Y >= y0 - margin && t.Y < y1 + margin) feet.Add(new TreeFoot(t.X, t.Y, t.Scale));
                     }
-        var ground = GroundHeightSnapshot();
-        var masks = cellsOf.OrderBy(kv => kv.Key).Select(kv => (kv.Key, new ForestMask { Gx0 = gx0, Gy0 = gy0, W = w, H = h, Cells = kv.Value })).ToList();
-        return new UndergrowthInput(masks, cell, feet.ToArray(), (x, y) => ground(x, -y));
+        var masks = new List<(int Mix, ForestMask Cells)>(cellsOf.Count);
+        foreach (var (mix, cells) in cellsOf) masks.Add((mix, new ForestMask { Gx0 = gx0, Gy0 = gy0, W = w, H = h, Cells = cells }));
+        masks.Sort(static (a, b) => a.Mix.CompareTo(b.Mix)); // by mix, as before (the keys are distinct)
+        return new UndergrowthInput(masks, cell, feet.ToArray(), UnderGround());
+    }
+
+    PackModelMesh[] PackModelArray() => _packModelArray.Length == _packModels.Count ? _packModelArray : _packModelArray = _packModels.ToArray();
+
+    bool UnderWants(int mix)
+    {
+        foreach (var k in _packUnder) if (k.Mix == mix) return true;
+        return false;
+    }
+
+    // the terrain snapshot the undergrowth workers read, taken again only when the terrain grid is rebuilt: a copy of the terrain list per tile was most of the streamer's garbage
+    Func<float, float, float>? _underGround;
+    object? _underGroundGrid;
+    int _underGroundCount = -1;
+
+    /// <summary>Ground height in map metres (x, y north) for a worker: <see cref="GroundHeightSnapshot"/>, kept while the terrain is the same (it only grows, and a new mesh drops the grid).</summary>
+    Func<float, float, float> UnderGround()
+    {
+        if (_underGround == null || _terrainGrid == null || _underGroundGrid != _terrainGrid || _underGroundCount != _terrain.Count)
+        {
+            var ground = GroundHeightSnapshot();
+            _underGround = (x, y) => ground(x, -y);
+            _underGroundGrid = _terrainGrid; _underGroundCount = _terrain.Count;
+        }
+        return _underGround;
     }
 
     /// <summary>The trees and ground objects of a tile as placements: model choice by position, stand and height; the same for a pack tile and for the card tile over it.</summary>

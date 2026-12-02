@@ -217,10 +217,10 @@ public static class MeadowGen
             var pick = Hash01(gx, gy, salt + 5);
             var kind = mix[^1].Kind;
             var acc = 0.0;
-            foreach (var entry in mix)
+            for (var k = 0; k < mix.Count; k++) // indexed: a foreach over the IReadOnlyList boxed an enumerator per instance
             {
-                acc += entry.Share;
-                if (pick < acc) { kind = entry.Kind; break; }
+                acc += mix[k].Share;
+                if (pick < acc) { kind = mix[k].Kind; break; }
             }
             output.Add(new MeadowInstance(kind, (float)x, (float)y, (float)rot, (float)scale, f.TintKinds.Contains(kind) ? Tint(gx, gy, li, j, bias) : ClutterTint.Neutral));
         }

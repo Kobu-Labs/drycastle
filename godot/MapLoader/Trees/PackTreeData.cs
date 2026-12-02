@@ -491,6 +491,20 @@ public static class PackTreeMath
             }
     }
 
+    /// <summary>The same tiles into <paramref name="into"/> (cleared first), for a caller that asks every frame and reuses its list.</summary>
+    public static void TilesNear(float fx, float fy, float radius, float tileM, List<(int Tx, int Ty, float Dist)> into)
+    {
+        into.Clear();
+        var span = (int)MathF.Ceiling(radius / tileM) + 1;
+        int cx = TileOf(fx, tileM), cy = TileOf(fy, tileM);
+        for (var ty = cy - span; ty <= cy + span; ty++)
+            for (var tx = cx - span; tx <= cx + span; tx++)
+            {
+                var d = DistToBox(fx, fy, tx * tileM, ty * tileM, (tx + 1) * tileM, (ty + 1) * tileM);
+                if (d <= radius) into.Add((tx, ty, d));
+            }
+    }
+
     /// <summary>Distance from (fx, fy) to the box (0 inside).</summary>
     public static float DistToBox(float fx, float fy, float x0, float y0, float x1, float y1)
     {
