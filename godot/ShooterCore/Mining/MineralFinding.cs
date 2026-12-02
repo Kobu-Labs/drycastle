@@ -62,6 +62,13 @@ public static class MineralRules
     /// <summary>Whether a node of this mineral is used up by the first player who takes it (Bloodstone); any other stays for the next player.</summary>
     public static bool TakenByOne(string mineralId) => mineralId == BloodstoneId;
 
+    /// <summary>The Mineral of a bunker full of killed players.</summary>
+    public const string NaziumId = "nazium";
+    /// <summary>The corpses from kills that lie in one bunker when Nazium appears there, once a round.</summary>
+    public const int NaziumCorpses = 6;
+    /// <summary>Seconds Nazium stands before it burns away.</summary>
+    public const double NaziumSeconds = 120;
+
     public static int IndexOf(string mineralId) => Minerals.All.ToList().FindIndex(m => m.Id == mineralId);
 
     // ---- events ----

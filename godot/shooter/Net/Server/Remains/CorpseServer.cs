@@ -3,11 +3,13 @@ using Drycastle.Shooter.Net.Server.CarPool;
 using Drycastle.Shooter.Net.Server.Combat;
 using Drycastle.Shooter.Net.Server.Gear;
 using Drycastle.Shooter.Vehicles;
+using Drycastle.ShooterCore.Bunkers;
 using Drycastle.ShooterCore.Colliders;
 using Drycastle.ShooterCore.Corpses;
 using Drycastle.ShooterCore.Data;
 using Drycastle.ShooterCore.Items;
 using Drycastle.ShooterCore.Match;
+using Drycastle.ShooterCore.Mining;
 using Drycastle.ShooterCore.Net;
 using Drycastle.ShooterCore.Waters;
 using Drycastle.ShooterCore.Weapons;
@@ -33,15 +35,19 @@ internal sealed class CorpseServer
     readonly WeaponsFile _weapons;
     readonly ItemsFile _items;
     readonly Action<ushort, ushort, Corpse> _harvesterOnCorpse;
+    readonly Func<Shelters> _shelters;
+    readonly Action<string, Vector3> _bunkerFull;
 
     /// <summary>Where a rider was killed, kept from <c>PlayerKilled</c> (which frees the seat) to <c>PlayerDied</c> (which spawns the corpse): the vehicle, the seat, and whether the corpse stays seated (ADR 0026).</summary>
     readonly Dictionary<ushort, (ServerCar Car, int Seat, bool Attach)> _riderDeath = new();
 
     /// <param name="harvesterOnCorpse">A corpse was made: when the harvester killed its player the corpse begins its way into the machine (victim, corpse id, corpse).</param>
+    /// <param name="shelters">The bunkers: a corpse in one stays.</param>
+    /// <param name="bunkerFull">A bunker holds <see cref="MineralRules.NaziumCorpses"/> corpses from kills or more (the bunker, where the newest lies); told again with each further corpse.</param>
     public CorpseServer(ServerContext ctx, CorpseBook book, RidingCorpses riding, CarSeats seats, DeathPush deathPush, ItemsServer gear, WorldQuery query, Water water, WeaponsFile weapons, ItemsFile items,
-        Action<ushort, ushort, Corpse> harvesterOnCorpse)
+        Action<ushort, ushort, Corpse> harvesterOnCorpse, Func<Shelters> shelters, Action<string, Vector3> bunkerFull)
     {
-        _ctx = ctx; _book = book; _riding = riding; _seats = seats; _deathPush = deathPush; _gear = gear; _query = query; _water = water; _weapons = weapons; _items = items; _harvesterOnCorpse = harvesterOnCorpse;
+        _ctx = ctx; _book = book; _riding = riding; _seats = seats; _deathPush = deathPush; _gear = gear; _query = query; _water = water; _weapons = weapons; _items = items; _harvesterOnCorpse = harvesterOnCorpse; _shelters = shelters; _bunkerFull = bunkerFull;
     }
 
     /// <summary>
@@ -62,13 +68,14 @@ internal sealed class CorpseServer
     /// Called at a player's death, before the respawn: the corpse keeps the weapon the player had in the primary position, and every item they wore
     /// or carried in the bag (with the pickups already counted), which leave the player: they respawn bare headed with an empty bag (ADR 0018).
     /// </summary>
-    public void Spawn(ushort victim)
+    /// <param name="fromKill">A player killed them (<see cref="Corpse.FromKill"/>).</param>
+    public void Spawn(ushort victim, bool fromKill)
     {
         var rider = _riderDeath.Remove(victim, out var rd) ? rd : ((ServerCar Car, int Seat, bool Attach)?)null;
         if (!_ctx.Players.TryGetValue(victim, out var c) || c.W == null) return;
         var weapon = c.W.HotbarWeapon(CorpseRules.PrimaryPos);
         var items = ItemRules.StripForCorpse(_items, c.Worn, c.Bag); // the standard items (the binoculars) are not left on the corpse
-        var corpse = new Corpse(victim, c.Body.GlobalPosition.ToNumerics(), c.Body.Yaw, weapon, c.W.RoundsOf(weapon), items);
+        var corpse = new Corpse(victim, c.Body.GlobalPosition.ToNumerics(), c.Body.Yaw, weapon, c.W.RoundsOf(weapon), items) { FromKill = fromKill };
         var pushed = _deathPush.Take(victim, out var push);
         if (rider is { Attach: true } seated) corpse.Attach(CarPose.SeatPos(seated.Car, seated.Seat).ToNumerics());
         else if (rider != null) corpse.Throw(pushed ? push : NVec3.Zero); // out of a vehicle: falls, with the push it got
@@ -80,7 +87,7 @@ internal sealed class CorpseServer
         _gear.SendEquipmentIfChanged(c);
     }
 
-    /// <summary>Flies the thrown corpses one tick; they stop against the world (not the cars: a run-over body starts inside one).</summary>
+    /// <summary>Flies the thrown corpses one tick; they stop against the world (not the cars: a run-over body starts inside one). Then which lie in a bunker (they stay) and whether one is full.</summary>
     public void Step(float dt)
     {
         float? Cast(NVec3 from, NVec3 dir, float len)
@@ -91,6 +98,8 @@ internal sealed class CorpseServer
         float? Surface(NVec3 p) => _water.OpenBodyAt(p.X, p.Z)?.SurfaceY; // a body that reaches open water floats there (ADR 0026); intact ice is ground, it lands on the ice's collider (docs/ice.md)
         foreach (var body in _book.Bodies) body.Fly(dt, Cast, Surface);
         foreach (var d in _ctx.Match.Targets.All) if (!d.Alive) d.Body.Fly(dt, Cast); // a thrown dummy flies like a corpse
+        if (_book.TrackBunkers(_shelters().BunkerAt))
+            foreach (var (bunker, at) in _book.BunkersWithKills(MineralRules.NaziumCorpses)) _bunkerFull(bunker, at.ToGodot());
     }
 
     /// <summary>A living player on foot within reach takes the weapon of a corpse into their hotbar.</summary>

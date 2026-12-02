@@ -36,6 +36,8 @@ public class SheltersTests
         Assert.Equal(1, s.RoomAt(UnderA));
         Assert.Equal(2, s.RoomAt(InB));
         Assert.Equal(-1, s.RoomAt(Open));
+        Assert.Equal("wB", s.BunkerAt(InB));
+        Assert.Null(s.BunkerAt(Open));
         Assert.Equal(-1, s.RoomAt(OnRoofA));
         Assert.Equal(-1, s.RoomAt(new Vector3(2, 101, 1.5f))); // north is -z: +z is south of the room
     }
