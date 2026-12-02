@@ -221,7 +221,7 @@ public partial class NetServer : Node
         _shot = new ShotWorld(_ctx, _fleet, _rewind, _sitters, _pounce, _targets, _glass, Config.World, _diag.Perf.Ticks != null);
         _carDamage = new CarDamage(_ctx, _fleet, _glass, _smoke, Config.Vehicles);
         _rocketCarts = new RocketCarts(_fleet, () => _shot.Query, Config.Vehicles);
-        _rockets = new RocketSim(_ctx, _rewind, _shot, _blasts, _carDamage, _targets, _damage.Deal, _deathPush, _splash, _impacts, _rocketIds, Config.Weapons, _smoke);
+        _rockets = new RocketSim(_ctx, _rewind, _shot, _blasts, _carDamage, _targets, _damage.Deal, _deathPush, _splash, _impacts, _rocketIds, Config.Weapons, _smoke, () => _pets.Fetch, _minerals.OnDropped);
         _dummies = new DummyServer(_ctx, _shot, _deathPush, () => _streaks, _progress, Config.Spawns, Config.MatchConfig);
     }
 

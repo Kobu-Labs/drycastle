@@ -453,7 +453,8 @@ public static class Wire
     //   v91 snow (#510): the weather's phase byte of event 72 WeatherState may be 2 (snow); an older client refuses it
     //   v92 the Soccer event (#509): world entities 59 (Footballer: owner field the look, state byte a FootballerState, hp byte alive + team << 1 + role << 2) and 62 (the soccer ball: state byte its BallPossession); events 34 SoccerState and 35 SoccerFx
     //   v93 the ice sheet (#512): events 36 IcePhase (the ice's phase and plan seed, to everyone on a change and to a joiner), 37 IceTick (the running plan's tick, ten a second) and 38 IceStart (a joiner's start state of a freeze or thaw); the ice tiles are carve grids after the houses, so 242 HouseCarve, 243 HouseCells and 249 HouseResync carry them too
-    public const byte ProtocolVersion = 93;
+    //   v94 a dog fetches a grenade: animal state 15 (Fetch)
+    public const byte ProtocolVersion = 94;
     /// <summary>64-bit FNV-1a: cheap, deterministic, and enough to tell two map builds apart at join (E-06).</summary>
     public static ulong Fnv1a64(ReadOnlySpan<byte> data)
     {

@@ -36,12 +36,16 @@ internal sealed class PetServer
         AnimalRules.Register(WorldEntityRegistry.Shared);
         PoopRules.Register(WorldEntityRegistry.Shared);
         _keeper = new PetKeeper(data, animals, ctx.Match.Entities, System.Environment.TickCount) { Log = s => GD.PrintErr($"server: {s}"), Crowd = world.Crowd };
+        Fetch = new GrenadeFetch(_keeper);
         ctx.Match.Pets = _keeper;
         _keeper.Killed += (pet, by) => GD.Print($"server: #{by} killed a pet ({pet.Def.Id})");
     }
 
     /// <summary>The keeper, for what asks about a pet by its hit id (a run-over, the Thieves' loot).</summary>
     public PetKeeper Keeper => _keeper;
+
+    /// <summary>The dogs that run off with grenades; the rocket sim steps it.</summary>
+    public GrenadeFetch Fetch { get; }
 
     /// <summary>A round starts: the pets of the last one are gone with the entities; new ones move into the property groups.</summary>
     public void RoundStart()

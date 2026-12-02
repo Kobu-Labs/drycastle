@@ -16,6 +16,7 @@ stateDiagram-v2
     Idle --> Walk
     Idle --> Sit
     Idle --> Bark
+    Idle --> Fetch
     Idle --> Flee
     Idle --> Vanish
     Idle --> Carried
@@ -23,29 +24,38 @@ stateDiagram-v2
     Idle --> Dead
     Idle --> Flying
     Eat --> Idle
+    Eat --> Fetch
     Eat --> Flee
     Eat --> Vanish
     Eat --> Carried
     Eat --> Thrown
     Eat --> Dead
     Sit --> Idle
+    Sit --> Fetch
     Sit --> Flee
     Sit --> Vanish
     Sit --> Carried
     Sit --> Thrown
     Sit --> Dead
     Bark --> Idle
+    Bark --> Fetch
     Bark --> Flee
     Bark --> Vanish
     Bark --> Carried
     Bark --> Thrown
     Bark --> Dead
     Walk --> Idle
+    Walk --> Fetch
     Walk --> Flee
     Walk --> Vanish
     Walk --> Carried
     Walk --> Thrown
     Walk --> Dead
+    Fetch --> Idle
+    Fetch --> Flee
+    Fetch --> Carried
+    Fetch --> Thrown
+    Fetch --> Dead
     Flee --> Idle
     Flee --> Vanish
     Flee --> Carried
@@ -71,7 +81,7 @@ stateDiagram-v2
 - **Idle**: Stands for a random while (clock: idle seconds), then Choose: sit or bark (species that opt in), eat, or walk to a spot near home.
 - **Eat**: Grazes (clock: eat seconds), then stands.
 - **Walk**: Walks to a wander target (clock: the time budget to arrive, then it gives up and stands).
-- **Flee**: Runs from the threat or the shooter; no clock of its own (calm and alarm timers run beside). Calms down into Idle.
+- **Flee**: Runs from the threat or the shooter; no clock of its own (calm and alarm timers run beside). Calms down into Idle. A pet only ever runs with a grenade in its mouth, from the thrower (RunOff).
 - **Dead**: A body a vehicle threw flies on first. Lies for corpse_seconds (the clock's elapsed time; a Phoenix's is the ash), then the entity ends; a one-hit species' entity ends at once. Never left.
 - **Sit**: Sits for a random while (clock: sit seconds; the client plays sit-down, holds, stands up after), then stands. Species with a sit rule only.
 - **Bark**: Barks once (clock: the bark clip's length), then stands. Species with a bark rule only.
@@ -83,6 +93,7 @@ stateDiagram-v2
 - **Falling**: Dives along a straight line from where it was hit to its crash site (clock: fall_seconds; the position follows the line, pitch is the line's), then Crashes. No hit target (bullets and blasts pass through it) so a hit cannot reach it.
 - **Crashed**: Seated and alive at the crash site, stationary (Perched clip, fire and embers on the client), no clock: it stays until killed or the round ends. The ONLY state the second hit counts in: a damaging hit sets it Burning and takes the Hunt (Died is raised, the shooter is the Killer).
 - **Burning**: Dies in a big flame (clock: burn_seconds), no longer alive and no hit target; then it is Dead and the mineral is dropped (Dropped). Only Dead follows.
+- **Fetch**: A fetching look of a pet (a Labrador) runs to a thrown grenade near it (GrenadeFetch), over open ground, out of its Pen too (clock: fetch seconds, then it gives up and stands). At the grenade it takes it: Flee.
 
 ## App.Phase
 
