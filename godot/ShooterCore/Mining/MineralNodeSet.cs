@@ -5,7 +5,7 @@ namespace Drycastle.ShooterCore.Mining;
 
 /// <summary>
 /// The mineral nodes of the world (GLOSSARY "Mineral node"): the static ones the places bring (ids 0 to <see cref="FirstDynamicId"/> - 1, never go away) and the dynamic ones a creature's drop makes
-/// (a dead Phoenix's pheonixite, ids from <see cref="FirstDynamicId"/> up), which lie for <see cref="DropLifetimeSeconds"/> (or until the round ends); a pickup does not use one up. A dynamic node is a pickup for anybody: never reserved for whoever
+/// (a dead Phoenix's pheonixite, ids from <see cref="FirstDynamicId"/> up), which lie for <see cref="DropLifetimeSeconds"/> (or until the round ends); a pickup does not use one up (but a Bloodstone, <see cref="MineralRules.TakenByOne"/>). A dynamic node is a pickup for anybody: never reserved for whoever
 /// caused it. The server's tick owns it (not thread-safe); <see cref="Nodes"/> is what <see cref="MineralRules.EncodeNodes"/> carries, so a client that no longer sees a node drops it.
 /// </summary>
 public sealed class MineralNodeSet

@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Numerics;
 using Drycastle.ShooterCore.Net;
+using Drycastle.ShooterCore.Wildlife;
 
 namespace Drycastle.ShooterCore.Mining;
 
@@ -49,6 +50,17 @@ public static class MineralRules
     public const float ReachUpDownMetres = 2f;
     /// <summary>A node in a frozen water body (<see cref="Waters.Water.UnderIce"/>) cannot be taken while any intact ice cell is within this (m, flat) of it: the hole must be about a player wide.</summary>
     public const float UnderIceRadiusM = 1f;
+
+    /// <summary>The Mineral a killed player may leave.</summary>
+    public const string BloodstoneId = "bloodstone";
+    /// <summary>The chance that an enemy player's death leaves a Bloodstone.</summary>
+    public const double BloodstoneChance = 0.01;
+
+    /// <summary>A player was killed by an enemy player at <paramref name="at"/> (the ground there): with <see cref="BloodstoneChance"/> a Bloodstone lies there. Null: nothing.</summary>
+    public static MineralDrop? RollBloodstone(Random rng, Vector3 at) => rng.NextDouble() < BloodstoneChance ? new MineralDrop(BloodstoneId, at, 0) : null;
+
+    /// <summary>Whether a node of this mineral is used up by the first player who takes it (Bloodstone); any other stays for the next player.</summary>
+    public static bool TakenByOne(string mineralId) => mineralId == BloodstoneId;
 
     public static int IndexOf(string mineralId) => Minerals.All.ToList().FindIndex(m => m.Id == mineralId);
 
