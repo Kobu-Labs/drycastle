@@ -114,6 +114,7 @@ Defaults come from `godot/shooter/data/match.json`; override any of them per ser
 | `end_screen_time` | 10 | seconds the end-of-round screen shows before the next round |
 | `min_spawn_distance` | 40 | metres from other players a spawn point must have |
 | `min_players` | 1 | players needed before a round runs |
+| `mode` | ffa | `ffa`, `tdm` or `ow` (open world: no time limit, squads); the VPS (`deploy/docker-compose.yml`) starts in `ow` |
 
 A bad key or value makes the server refuse to start with an error naming the entry.
 

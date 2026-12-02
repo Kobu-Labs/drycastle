@@ -613,8 +613,7 @@ public sealed partial class TacticalMap : Control
             for (var i = 0; i < m.Vehicles.Count; i++) MapGlyphs.Vehicle(this, At(m.Vehicles[i], b));
             if (m.TeamColours)
                 for (var i = 0; i < m.Friends.Count; i++) MapGlyphs.Friend(this, At(m.Friends[i], b));
-            if (m.TeamColours)
-                for (var i = 0; i < m.Squad.Count; i++) MapGlyphs.Squad(this, At(m.Squad[i].At, b), m.Squad[i].Name, 1.3f);
+            for (var i = 0; i < m.Squad.Count; i++) MapGlyphs.Squad(this, At(m.Squad[i].At, b), m.Squad[i].Name, 1.3f);
             var pings = m.Pings.Positions(Time.GetTicksMsec() / 1000.0); // empty once the UAV's pings expire, as on the minimap
             for (var i = 0; i < pings.Count; i++) MapGlyphs.Ping(this, At(pings[i], b), m.TeamColours);
             if (m.Blips is { } blips)
