@@ -48,13 +48,13 @@ public sealed partial class MapLoader
         {
             if (!GodotObject.IsInstanceValid(mi) || mi.Mesh is not ArrayMesh mesh || mi.MaterialOverride is not { } mat || mi.GetChildCount() > 0 || !mi.Visible || mi.Skin != null) continue;
             if (mesh.GetSurfaceCount() != 1 || mesh.SurfaceGetPrimitiveType(0) != Mesh.PrimitiveType.Triangles) continue;
-            var format = (int)mesh.SurfaceGetFormat(0);
-            // the format's array bits are the ArrayType bits; anything outside the set above (bones, weights, custom data) stays as it is
-            if ((format & ~MergeArrays & ((1 << (int)Mesh.ArrayType.Max) - 1)) != 0) continue;
+            // the format of the kept arrays, not of the drawn surface (the engine may add arrays the glTF has not, e.g. tangents): a merge reads these
+            var format = ArraysFormat(a);
+            if (format < 0) continue;
             var xf = mi.Transform;
             for (var p = mi.GetParent() as Node3D; p != null && p != chunk; p = p.GetParent() as Node3D) xf = p.Transform * xf;
             var centre = xf * mesh.GetAabb().GetCenter();
-            var key = new MergeKey(mat.GetInstanceId(), format & MergeArrays, mi.CastShadow,
+            var key = new MergeKey(mat.GetInstanceId(), format, mi.CastShadow,
                 (int)Mathf.Floor(centre.X / MergeCellM), (int)Mathf.Floor(centre.Z / MergeCellM));
             if (!groups.TryGetValue(key, out var list)) groups[key] = list = new();
             list.Add((mi, xf, a));
@@ -88,6 +88,37 @@ public sealed partial class MapLoader
             mi.Free();
             if (mesh is ArrayMesh) mesh.Dispose(); // the GLB's copy of the vertices is not needed: drop the wrapper's reference now rather than at the next collection
         }
+    }
+
+    /// <summary>
+    /// The ArrayType bits of a surface's arrays, or -1 when it may not be merged: an array outside <see cref="MergeArrays"/> (bones, weights, custom
+    /// data), no vertices, an attribute whose length is not the vertex count, or indices that are not whole triangles.
+    /// </summary>
+    static int ArraysFormat(Godot.Collections.Array a)
+    {
+        if (a.Count < (int)Mesh.ArrayType.Max) return -1;
+        var count = a[(int)Mesh.ArrayType.Vertex].AsVector3Array().Length;
+        if (count == 0) return -1;
+        var format = 0;
+        for (var t = 0; t < (int)Mesh.ArrayType.Max; t++)
+        {
+            var v = a[t];
+            if (v.VariantType == Variant.Type.Nil) continue;
+            if ((MergeArrays & (1 << t)) == 0) return -1;
+            var ok = (Mesh.ArrayType)t switch
+            {
+                Mesh.ArrayType.Vertex => true,
+                Mesh.ArrayType.Normal => v.AsVector3Array().Length == count,
+                Mesh.ArrayType.Tangent => v.AsFloat32Array().Length == count * 4,
+                Mesh.ArrayType.Color => v.AsColorArray().Length == count,
+                Mesh.ArrayType.TexUV or Mesh.ArrayType.TexUV2 => v.AsVector2Array().Length == count,
+                Mesh.ArrayType.Index => v.AsInt32Array() is var idx && idx.Length % 3 == 0 && idx.All(i => (uint)i < (uint)count),
+                _ => false,
+            };
+            if (!ok) return -1;
+            format |= 1 << t;
+        }
+        return format;
     }
 
     MeshInstance3D? BuildMergedChunkMesh(List<(MeshInstance3D Node, Transform3D Xf, Godot.Collections.Array Arrays)> list, MergeKey key)
