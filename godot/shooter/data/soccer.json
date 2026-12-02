@@ -58,6 +58,7 @@
     "ball_roll_decel": 2.4,
     "ball_air_drag": 0.08,
     "ball_bounce": 0.45,
+    "frame_bounce": 0.6,
     "ball_radius_m": 0.11,
     "gravity": 9.81,
     // Players' pushes (shots, pellets, blasts, vehicles) add up to this ball speed at most.

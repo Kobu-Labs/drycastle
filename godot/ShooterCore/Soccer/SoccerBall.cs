@@ -90,6 +90,17 @@ public sealed class SoccerBall
     /// <summary>Stops it where it is (in the net).</summary>
     internal void Stop() { Velocity = Vector2.Zero; VerticalSpeed = 0; Height = 0; }
 
+    /// <summary>A loose ball off a post or the crossbar of &lt;paramref name="pitch"/&gt;: bounced, and a new strike (the keeper gets another roll). True when it hit.</summary>
+    internal bool Rebound(Pitch pitch, SoccerConfig cfg)
+    {
+        if (!Loose) return false;
+        var (p, v, h, vz) = (Position, Velocity, Height, VerticalSpeed);
+        if (!pitch.BounceOffFrame(ref p, ref v, ref h, ref vz, cfg.BallRadiusM, cfg.FrameBounce)) return false;
+        (Position, Velocity, Height, VerticalSpeed) = (p, v, h, vz);
+        Strikes++;
+        return true;
+    }
+
     /// <summary>A loose ball moves for <paramref name="dt"/>; a controlled or held one is the match's to place.</summary>
     public void Step(float dt, SoccerConfig cfg)
     {

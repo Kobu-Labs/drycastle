@@ -71,6 +71,7 @@ viewing and headless servers are unaffected):
   until it changes again, a failed `parcel-run` only prints its error. Writers must replace the file atomically
   (temp file, then rename). When only placed `objects` changed (see Objects and undo) there is no subprocess:
   the objects are re-instanced in process.
+- Soccer pitches (`soccer_pitches`, docs/events/soccer.md) are drawn by the loader from their numbers and redrawn in process when the key changes (`EditsWatcher.ApplyDrawn`, `MapLoader.SetSoccerPitches`; no subprocess, no export). At startup the file's pitches win over the exported `soccer_pitch.json`.
 - Buildings are not in the edits file: they come from the pipeline (`overrides.yaml`, `config/buildings/`, the
   model code). **Live** (`EditsWatcher.Buildings.cs`): `pipeline/config/overrides.yaml` and
   `pipeline/config/buildings/*.yaml` are polled four times a second (mtime). A change goes to one long-lived

@@ -100,6 +100,46 @@ public sealed class Pitch
         return 0;
     }
 
+    /// <summary>
+    /// A ball (centre over &lt;paramref name="p"/&gt;, &lt;paramref name="h"/&gt; over the ground to its bottom, radius &lt;paramref name="r"/&gt;) against the goal frames, posts and crossbar
+    /// &lt;see cref="PitchMarkings.PostSize"/&gt; thick as the map draws them (the posts just outside the mouth, the bar on top of it): one it touches pushes it out and
+    /// reflects its velocity off the round bar with restitution &lt;paramref name="e"/&gt;. True when it hit.
+    /// </summary>
+    public bool BounceOffFrame(ref Vector2 p, ref Vector2 v, ref float h, ref float vz, float r, float e)
+    {
+        const float pr = PitchMarkings.PostSize / 2;
+        var reach = r + pr;
+        var hit = false;
+        foreach (var side in stackalloc[] { 1, -1 })
+        {
+            var x = side * HalfLength;
+            if (MathF.Abs(p.X - x) >= reach) continue;
+            if (h < GoalHeight + PitchMarkings.PostSize)
+                foreach (var s in stackalloc[] { 1, -1 })
+                {
+                    var d = p - new Vector2(x, s * (GoalWidth / 2 + pr));
+                    var dist = d.Length();
+                    if (dist >= reach || dist < 1e-5f) continue;
+                    var n = d / dist;
+                    p += n * (reach - dist);
+                    var vn = Vector2.Dot(v, n);
+                    if (vn < 0) v -= (1 + e) * vn * n;
+                    hit = true;
+                }
+            if (MathF.Abs(p.Y) > GoalWidth / 2 + PitchMarkings.PostSize) continue;
+            var bar = new Vector2(p.X - x, h + r - (GoalHeight + pr)); // across the bar: (along the pitch, up)
+            var bd = bar.Length();
+            if (bd >= reach || bd < 1e-5f) continue;
+            var bn = bar / bd;
+            p.X += bn.X * (reach - bd);
+            h = MathF.Max(0, h + bn.Y * (reach - bd));
+            var bvn = v.X * bn.X + vz * bn.Y;
+            if (bvn < 0) { v.X -= (1 + e) * bvn * bn.X; vz -= (1 + e) * bvn * bn.Y; }
+            hit = true;
+        }
+        return hit;
+    }
+
     /// <summary>The point clamped into the rectangle, <paramref name="inset"/> inside its lines.</summary>
     public Vector2 Clamp(Vector2 p, float inset = 0) =>
         new(Math.Clamp(p.X, -HalfLength + inset, HalfLength - inset), Math.Clamp(p.Y, -HalfWidth + inset, HalfWidth - inset));
