@@ -82,10 +82,12 @@ public sealed class LootClient
         return Strings.F("hud.loot.hold", InputBindings.Name("interact"), Strings.T(LootProp.NameKey(l.Kind)));
     }
 
+    static readonly StringName InteractAction = "interact"; // StringName once: read every tick, a string would be converted each call
+
     /// <summary>Runs on the input tick: follows the hold of the use key on the Loot in reach (the server counts the same hold; nothing is sent).</summary>
     public void TickReturn(double dt)
     {
-        var use = Input.MouseMode == Input.MouseModeEnum.Captured && Input.IsActionPressed("interact");
+        var use = Input.MouseMode == Input.MouseModeEnum.Captured && Input.IsActionPressed(InteractAction);
         var health = _ctx.Me?.Health ?? 100f;
         if (health < _health) _hold.Interrupt();
         _health = health;

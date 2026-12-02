@@ -26,7 +26,7 @@ internal sealed class ClientCars
     }
 
     public IReadOnlyDictionary<ushort, CarView> ById => _byId;
-    public IEnumerable<CarView> All => _byId.Values;
+    public Dictionary<ushort, CarView>.ValueCollection All => _byId.Values; // the collection itself, not IEnumerable: foreach over the interface boxes an enumerator (a dozen loops a frame)
     public int Count => _byId.Count;
 
     /// <summary>The vehicles' one-shots and long sounds, heard from inside by their riders.</summary>

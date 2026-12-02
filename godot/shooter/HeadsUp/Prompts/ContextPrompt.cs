@@ -8,6 +8,7 @@ internal sealed class ContextPrompt
 {
     readonly Label _prompt;
     readonly RadialProgress _ring;
+    string? _shown; // what the prompt shows (null: hidden): set every frame, written on a change only (the Text getter is a new string per read)
 
     public ContextPrompt(Control root)
     {
@@ -27,8 +28,10 @@ internal sealed class ContextPrompt
     /// <summary>E.g. "E  Enter car"; null hides it.</summary>
     public void SetPrompt(string? text)
     {
-        _prompt.Visible = text != null;
-        if (text != null) HudUi.Set(_prompt, text);
+        if (text == _shown) return;
+        if ((text != null) != (_shown != null)) _prompt.Visible = text != null;
+        _shown = text;
+        if (text != null && _prompt.Text != text) _prompt.Text = text;
     }
 
     /// <summary>A fill from 0 to 1, or null to hide the ring.</summary>
