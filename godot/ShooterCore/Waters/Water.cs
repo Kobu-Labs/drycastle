@@ -182,6 +182,16 @@ public sealed class Water
         return b is not null && Ice.Sheet is { } s && s.Intact(b, x, z) ? null : b;
     }
 
+    /// <summary>
+    /// Whether the point (Godot axes, y up) is under the ice of the body that contains it: below its surface, with an intact ice cell within <paramref name="radius"/> (m, flat). False with no
+    /// sheet, over dry ground or above the surface. A node on a bed needs a hole as wide as the circle to be reached.
+    /// </summary>
+    public bool UnderIce(Vector3 p, float radius)
+    {
+        var b = BodyAt(p.X, p.Z);
+        return b is not null && p.Y < b.SurfaceY && Ice.Sheet is { } s && s.AnyIntact(b, p.X, p.Z, radius);
+    }
+
     /// <summary>The body with the highest surface containing (x, z), or null when the point is dry.</summary>
     public WaterBody? BodyAt(float x, float z)
     {

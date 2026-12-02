@@ -29,13 +29,12 @@ public class IceShaderTests
     }
 
     [Fact]
-    public void A_fade_below_1_discards_by_dither_and_the_snow_cover_is_a_uniform_for_the_514_merge()
+    public void A_fade_below_1_discards_by_dither_and_the_snow_cover_is_the_global_of_514()
     {
         var s = Shader();
         Assert.Contains("uniform float fade", s);
         Assert.Contains("discard;", s);
-        Assert.Contains("uniform float snow_cover", s);   // #514 declares the global of this name; this stays 0 until the merge swaps the line
-        Assert.Contains("TODO(#514)", s);
-        Assert.DoesNotContain("global uniform", s.Replace("`global uniform float snow_cover;`", ""));   // the global is not declared here
+        Assert.Contains("global uniform float snow_cover;", s);   // #514's SnowCover declares it; IceRender.LoadShader makes sure first
+        Assert.DoesNotContain("TODO(#514)", s);
     }
 }

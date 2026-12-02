@@ -16,7 +16,7 @@ public static class SnowCover
     static float _level;
 
     /// <summary>Declares the parameter (once per process), at the level last given.</summary>
-    internal static void EnsureGlobal()
+    public static void EnsureGlobal()
     {
         if (_added) return;
         _added = true;

@@ -14,9 +14,7 @@ uniform float top_boost = 1.12;        // the top face is this much brighter tha
 uniform float frost_amount = 0.5;      // 0..1: how much of the top is fine white frost
 uniform float crack_amount = 0.5;      // 0..1: how strong the crack lines are
 uniform float detail_range = 70.0;     // m: grain and cracks are gone beyond this
-// TODO(#514): when this merges with the snow cover branch, replace this line by `global uniform float snow_cover;` (declared at run time by SnowCover.Set, 0..1,
-// the same value the map's covered shaders read) and delete the default; until then it stays 0 and the top face has no snow dusting.
-uniform float snow_cover : hint_range(0.0, 1.0) = 0.0;
+global uniform float snow_cover;       // 0..1, #514's SnowCover (declared at run time before this shader is made: IceRender.LoadShader), the same value the map's covered shaders read
 uniform float fade : hint_range(0.0, 1.0) = 1.0;   // 1: solid; below: dithered away (a shard sinking)
 
 varying vec3 world_pos;

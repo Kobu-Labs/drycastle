@@ -46,7 +46,12 @@ public sealed class IceRender : IDisposable
     readonly Queue<(int Tile, Built Chunk)> _ready = new();
 
     /// <summary>The slab's material: the shard pool shares its shader.</summary>
-    public static Shader LoadShader() => GD.Load<Shader>(ShaderPath);
+    /// <summary>The ice shader, after the global <c>snow_cover</c> it reads is declared (#514).</summary>
+    public static Shader LoadShader()
+    {
+        Drycastle.MapLoader.Shaders.SnowCover.EnsureGlobal();
+        return GD.Load<Shader>(ShaderPath);
+    }
 
     public IceRender(IceSheet sheet, Node3D parent)
     {
