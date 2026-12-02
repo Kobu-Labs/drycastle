@@ -15,7 +15,7 @@ namespace Drycastle.Shooter.Crystals;
 /// </summary>
 public abstract partial class CrystalFx : Node3D
 {
-    public static readonly string[] Ids = { "pheonixite", "thundernite", "smetiskomite", "rosaline", "frostbite", "futbalitrine", "povodnovite", "kulturite", "bloodstone", "magmorite", "venomite", "zombite", "nazium", "holystone", "brothers_stone", "senin", "dubovite", "hovnovite", "micin", "marihuanite" };
+    public static readonly string[] Ids = { "pheonixite", "thundernite", "smetiskomite", "rosaline", "frostbite", "futbalitrine", "povodnovite", "kulturite", "bloodstone", "magmorite", "venomite", "zombite", "nazium", "holystone", "brothers_stone", "senin", "dubovite", "hovnovite", "micin", "marihuanite", "emerald", "sapphire", "opal", "agate", "diamond" };
 
     public abstract string Id { get; }
 
@@ -66,6 +66,7 @@ public abstract partial class CrystalFx : Node3D
         "hovnovite" => new HovnoviteFx(),
         "micin" => new MicinFx(),
         "marihuanite" => new MarihuaniteFx(),
+        "emerald" or "sapphire" or "opal" or "agate" or "diamond" => new GemFx { Gem = id },
         _ => null,
     };
 

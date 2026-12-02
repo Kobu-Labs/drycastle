@@ -904,7 +904,8 @@ bed): depth grows from the bank over a shelf (banks shelve), a river (`water.riv
 inputs and cannot name the Morava) gets pools and riffles from a seeded value-noise pattern along its main axis (mid-channel 2.5 m, pools to
 3.5 m, riffles 0.8 m, bars every 60 to 120 m), and the outside of a bend (the outline curls round the water) is deeper
 and steeper. Ponds and lakes (every other body) get a shallow bowl (1.5 m). A patch's `max_depth` (edits.json, or the
-`set_patch_water` MCP tool) scales its bed so the deepest point is that deep. Every parameter is the `water` section of
+`set_patch_water` MCP tool) scales its bed so the deepest point is that deep; `water.max_depths` in `rules.yaml` does it for
+the water parcel or ground area a given point lies in (the lake of the sapphire, 3 m). Every parameter is the `water` section of
 `rules.yaml`.
 
 *The carve (`bed.carve_terrain`, stage `export`).* The terrain grid under each body is then lowered to surface minus

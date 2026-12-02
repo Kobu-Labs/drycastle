@@ -33,6 +33,14 @@ public sealed class MineralNodeSet
         return node;
     }
 
+    /// <summary>A dynamic node that lies until the round ends (the opal in this round's house), not for <see cref="DropLifetimeSeconds"/>. Null when no id is free.</summary>
+    public MineralNode? AddForRound(string mineralId, Vector3 at)
+    {
+        var node = AddDrop(new MineralDrop(mineralId, at, 0));
+        if (node != null) _expires.Remove(node.Id);
+        return node;
+    }
+
     /// <summary>A creature's drop becomes a dynamic node at its place. Null when no id is free (128 lie at once).</summary>
     public MineralNode? AddDrop(MineralDrop drop, double now = 0)
     {

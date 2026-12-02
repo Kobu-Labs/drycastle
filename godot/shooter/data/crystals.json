@@ -788,5 +788,98 @@
     "plant_count": 8,
     "plant_height": 0.22,
     "plant_seed": 5
+  },
+
+  "emerald": {
+    "rock_tint": "#4a4e57",
+    "rock_roughness": 0.85,
+    "tint_count": 3,
+    "tint0": "#1e9455",
+    "tint1": "#2fbf71",
+    "tint2": "#156b3d",
+    "inclusion_color": "#0d4a2a",
+    "inclusion": 0.3,
+    "crystal_alpha": 0.6,
+    "rim_alpha": 0.4,
+    "crystal_roughness": 0.05,
+    "base_glow": 0.3,
+    "glow_opacity": 0.15,
+    "light": "#3ce08a",
+    "light_energy": 0.5,
+    "light_range": 2.2,
+    "light_at": [0.5, 0.7, 0.5]
+  },
+
+  "sapphire": {
+    "rock_tint": "#4a4e57",
+    "rock_roughness": 0.85,
+    "tint_count": 3,
+    "tint0": "#2f62de",
+    "tint1": "#5b95ff",
+    "tint2": "#173b9c",
+    "inclusion_color": "#102a70",
+    "inclusion": 0.3,
+    "crystal_alpha": 0.6,
+    "rim_alpha": 0.4,
+    "crystal_roughness": 0.05,
+    "base_glow": 0.4,
+    "glow_opacity": 0.15,
+    "light": "#5b95ff",
+    "light_energy": 0.5,
+    "light_range": 2.2,
+    "light_at": [0.5, 0.7, 0.5]
+  },
+
+  "diamond": {
+    "rock_tint": "#4a4e57",
+    "rock_roughness": 0.85,
+    "tint_count": 3,
+    "tint0": "#ffffff",
+    "tint1": "#d6ecff",
+    "tint2": "#eaf6ff",
+    "inclusion_color": "#ffffff",
+    "inclusion": 0.3,
+    "crystal_alpha": 0.3,
+    "rim_alpha": 0.4,
+    "crystal_roughness": 0.05,
+    "base_glow": 0.35,
+    "glow_opacity": 0.15,
+    "light": "#e6f4ff",
+    "light_energy": 0.5,
+    "light_range": 2.2,
+    "light_at": [0.5, 0.7, 0.5]
+  },
+
+  "opal": {
+    "rock_tint": "#4a4e57",
+    "rock_roughness": 0.85,
+    "saturation": 0.35,
+    "hue_shift": 2.0,
+    "hue_band": 3.0,
+    "hue_drift": 0.02,
+    "crystal_alpha": 0.85,
+    "base_glow": 0.2,
+    "light": "#e8f4ff",
+    "light_energy": 0.5,
+    "light_range": 2.2,
+    "light_at": [0.5, 0.7, 0.5]
+  },
+
+  "agate": {
+    "rock_tint": "#4a4e57",
+    "rock_roughness": 0.85,
+    "tint_count": 3,
+    "tint0": "#b5622c",
+    "tint1": "#e08a4a",
+    "tint2": "#8a4418",
+    "vein_color": "#f2d9b8",
+    "vein_amount": 0.6,
+    "grain": 1.0,
+    "grain_freq": 60.0,
+    "crystal_roughness": 0.25,
+    "light": "#e0a070",
+    "light_energy": 0.4,
+    "light_range": 2.2,
+    "light_at": [0.5, 0.7, 0.5]
   }
 }

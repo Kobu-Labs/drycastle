@@ -322,6 +322,10 @@ water:
     shelf_m: 5
     pattern_m: 30  # a little irregularity on the bottom
     pattern_gain: 0.1  # the bottom dips to (1 - this) of max_depth_m in places, never deeper than max_depth_m
+  # The deepest point of one water parcel or ground area, named by a point in it (absolute EPSG:5514, as its ID moves with the
+  # inputs). Swimming is at the surface only: a crystal on the bed is in reach down to 3.25 m.
+  max_depths:
+    - {at: [-588028.5, -1250435.5], max_depth_m: 3.0}  # the lake by the Morava with the sapphire (MN-0009, sketch point CE)
 
 # --- Ground patches (export, patch-run) ---------------------------------------------------
 ground_patches:
