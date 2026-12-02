@@ -276,7 +276,9 @@ public partial class NetServer : Node
         _soccer = new SoccerServer(_ctx, Config.Soccer, _events, _intel, () => _areas.SoccerPitches, Config.Map, _fleet, _rng, _minerals.OnDropped);
         _citizens.Hits().Add(_soccer); // the Footballers are hit in the citizens' id range
         _blasts.Pushed = _soccer.Blast;
-        _eventServer = new EventServer(_ctx, _events); // after the kinds above: the handler table names their start, end and cancel
+        var schedule = new EventScheduler(Config.EventSchedule, _rng);
+        if (Config.ArenaMode || Config.MatchSmoke || Config.LossTest != 0 || Config.PerfOut != "") schedule.On = false; // a test or perf run measures the same thing every time: no Event by itself (/event schedule on still works)
+        _eventServer = new EventServer(_ctx, _events, schedule); // after the kinds above: the handler table names their start, end and cancel
         _eventServer.Register(EventBook.Bigfoot, "Bigfoot event", _bigfoot.Start, _bigfoot.End, _bigfoot.Cancel);
         _eventServer.Register(EventBook.Mass, "Holy Mass", _mass.Chat, _mass.End); // the Holy Mass can only end (its handler answers a cancel with a refusal)
         _eventServer.Register(EventBook.Harvester, "harvester event", _harvester.Start, _harvester.End, _harvester.Cancel);
@@ -309,6 +311,7 @@ public partial class NetServer : Node
             _houseDestruction.RoundStart, // every hollow house whole again, the rubble mode back to house_destruction.json's
             _ice.RoundStart, // the ice melted, back to the weather's
             _fences.RoundStart, // every thin fence whole again
+            _eventServer.RoundReset, // the Event schedule: the first Event of the round after its first delay
             rounds.Started);
         var life = new LifeEvents(_ctx, _smoke, _progress, _bots, Config.Items, _gear, _status, _rozhlas, _streaks, _deathPush, _remains, _seats, Config.WeaponsSmoke, Config.RpgSmoke, _harvester.OnKill, _diag.Loss.Kill, _diag.Loss.Death, _minerals.OnPlayerKill);
         _matchEvents = new MatchEventsServer(_ctx, _smoke, _scoreboard, roundReset, life, rounds.Ended, _diag.Loss.RoundStart, _dummies.OnKilled);
@@ -551,6 +554,7 @@ public partial class NetServer : Node
         _harvester.Tick(dt); // the harvester event: its spawn, its driver's pedals
         _scudEvent.Tick(dt); // the Scud event: who boarded the truck, the search time, the bunkers' carts
         _soccer.Tick(dt); // the soccer match: the Footballers, the ball, the clock
+        _eventServer.Tick(dt); // the Event schedule: starts the next Event when its clock runs out (after the kinds above have ticked)
         _diag.Lap(Ph.Bots);
     }
 
@@ -670,7 +674,7 @@ public partial class NetServer : Node
     /// <summary>Hands each admin command to the chat; the commands of a feature with a class of its own are that class's methods.</summary>
     void RegisterChatCommands()
     {
-        var admin = new AdminCommands(_ctx, () => Config.Clock, clock => Config.Clock = clock, () => _shot.Query, Config.Weapons, _rocketIds, _rozhlas, _intel, _demon, (kind, c) => _eventServer.Start(kind, c), (c, action) => _eventServer.Current(c, action));
+        var admin = new AdminCommands(_ctx, () => Config.Clock, clock => Config.Clock = clock, () => _shot.Query, Config.Weapons, _rocketIds, _rozhlas, _intel, _demon, (kind, c) => _eventServer.Start(kind, c), (c, action) => _eventServer.Current(c, action), (c, action) => _eventServer.Schedule(c, action));
         ChatCommandTable.Register(_chat, admin, _bots, _spawner, _wildlife, _sandbox, _gear, _companions, _citizens, _church, _rozhlas, _status, _scud, _teams, _houseDestruction, _fences, _weather, _soccer, _ice);
     }
 }

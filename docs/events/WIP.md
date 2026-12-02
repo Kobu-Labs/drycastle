@@ -69,7 +69,7 @@ Open:
 ## Not built yet
 
 - An NPC announcement, intel-screen browsing, a base marker on the minimap, new rozhlas audio saying "suspicious activity" (re-record `announcement.*`, run `make rozhlas`).
-- The event scheduler, and the other events in `README.md`.
+- The other events in `README.md`. (The scheduler is built: `schedule.md`.)
 
 ## Housekeeping
 

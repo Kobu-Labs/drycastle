@@ -125,6 +125,8 @@ public sealed class ServerConfig
     public ScudFile Scud = ScudFile.Default;
     /// <summary>soccer.json: the Soccer event's match (#509).</summary>
     public Drycastle.ShooterCore.Soccer.SoccerFile Soccer = new();
+    /// <summary>events.json: the Event schedule (when the server starts an Event by itself).</summary>
+    public Drycastle.ShooterCore.Events.EventScheduleFile EventSchedule = new();
 
 
     // The test and measuring modes (Diagnostics/); the hosts' flags set them, a production server leaves them off.

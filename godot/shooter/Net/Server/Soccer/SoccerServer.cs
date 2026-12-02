@@ -67,7 +67,7 @@ internal sealed class SoccerServer : ICitizenHits
     // ---- the lifecycle ----
 
     /// <summary>"/event soccer": a match on the map's pitch.</summary>
-    public void Start(ServerClient admin)
+    public void Start(ServerClient? admin)
     {
         if (_pitches().FirstOrDefault() is not { } pitch)
         {
@@ -105,7 +105,7 @@ internal sealed class SoccerServer : ICitizenHits
         }
     }
 
-    void Begin(ServerClient admin, Pitch pitch)
+    void Begin(ServerClient? admin, Pitch pitch)
     {
         if (_events.WhyNotStart(EventBook.Soccer) is { } busy) { _ctx.ChatTo(admin, ChatLineKind.Error, busy); return; }
         if (_ctx.Match.Phase != MatchPhase.Running) { _ctx.ChatTo(admin, ChatLineKind.Error, "No round is running."); return; }
@@ -133,8 +133,8 @@ internal sealed class SoccerServer : ICitizenHits
         _events.Start(EventBook.Soccer, _ctx.Now);
         _intel.Announce(SoccerCodec.Intel(_ctx.Now, new NVec2(pitch.Centre.X, pitch.Centre.Z), _ctx.Now + _data.Match.MatchSeconds + 30));
         SendBoard();
-        _ctx.ChatTo(admin, ChatLineKind.Info, $"{admin.Name} started the soccer match: {match.Footballers.Count} Footballers, {_data.Match.MatchSeconds / 60:0.#} minutes.");
-        GD.Print($"server: soccer match started by {admin.Name} #{admin.Id} on a {pitch.Length:0}x{pitch.Width:0} m pitch at ({pitch.Centre.X:F0},{pitch.Centre.Y:F0},{pitch.Centre.Z:F0})");
+        _ctx.ChatTo(admin, ChatLineKind.Info, $"{ServerContext.Starter(admin)} started the soccer match: {match.Footballers.Count} Footballers, {_data.Match.MatchSeconds / 60:0.#} minutes.");
+        GD.Print($"server: soccer match started by {ServerContext.Starter(admin)} #{admin?.Id ?? 0} on a {pitch.Length:0}x{pitch.Width:0} m pitch at ({pitch.Centre.X:F0},{pitch.Centre.Y:F0},{pitch.Centre.Z:F0})");
     }
 
     /// <summary>"/event current end": the match is over now (there is no win to pay).</summary>

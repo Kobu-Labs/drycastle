@@ -75,7 +75,7 @@ internal sealed class HarvesterServer
     // ---- the lifecycle ----
 
     /// <summary>"/event harvester": one now, ignoring the cooldown; refuses while one is out. The answer says where it appeared.</summary>
-    public void Start(ServerClient admin)
+    public void Start(ServerClient? admin)
     {
         if (!TryStart(forced: true, out var said)) { _ctx.ChatTo(admin, ChatLineKind.Error, said); return; }
         _ctx.ChatTo(admin, ChatLineKind.Info, said);

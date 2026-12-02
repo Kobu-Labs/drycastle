@@ -341,7 +341,6 @@ public class ScudEventTests
         Assert.Equal(20, E.DespawnMinutes);
         Assert.Equal(600, E.CartCooldownSeconds);
         Assert.Equal(400, E.XpReward);
-        Assert.True(E.SpawnWeight > 0);
         Assert.True(E.MinPlayerDistanceM >= 100);
         Assert.True(E.CartStandoffM >= 0);
         Assert.True(E.SpotClearanceM > 0);
@@ -352,7 +351,6 @@ public class ScudEventTests
     [InlineData("""{"version":1,"event":{"search_radius_cells":41}}""", "event.search_radius_cells")]
     [InlineData("""{"version":1,"event":{"despawn_minutes":0}}""", "event.despawn_minutes")]
     [InlineData("""{"version":1,"event":{"xp_reward":-1}}""", "event.xp_reward")]
-    [InlineData("""{"version":1,"event":{"spawn_weight":-1}}""", "event.spawn_weight")]
     [InlineData("""{"version":1,"event":{"cart_cooldown_seconds":0}}""", "event.cart_cooldown_seconds")]
     [InlineData("""{"version":1,"event":{"min_player_distance_m":-5}}""", "event.min_player_distance_m")]
     [InlineData("""{"version":1,"event":{"cart_standoff_m":-1}}""", "event.cart_standoff_m")]
