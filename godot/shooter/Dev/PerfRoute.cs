@@ -206,7 +206,7 @@ public partial class PerfRoute : Node
         var res = new Dictionary<string, object>
         {
             ["tag"] = Tag, ["hide"] = Hide, ["hidden_nodes"] = _hidden, ["scale_3d"] = GetTree().Root.Scaling3DScale, ["views"] = _anchors.Count * 4, ["frames_measured"] = _s.Count, ["renderer"] = RenderingServer.GetCurrentRenderingMethod(), ["hour"] = DayNightCycle.Current?.FreezeHour ?? -1.0, ["prepass"] = ProjectSettings.GetSetting("rendering/driver/depth_prepass/enable", true).ToString(), ["scale_mode"] = GetTree().Root.Scaling3DMode.ToString(),
-            ["flags"] = new { noshadow = NoShadow, flatsky = FlatSky, sky_radiance = SkyRadiance, shadowq = ShadowQ, nolights = NoLights, fsr = Fsr, lambert = Drycastle.MapLoader.MapLoader.PerfLambert, merge = Map.MergeChunkMeshes, ranges = Map.UseDrawRanges },
+            ["flags"] = new { noshadow = NoShadow, flatsky = FlatSky, sky_radiance = SkyRadiance, shadowq = ShadowQ, nolights = NoLights, fsr = Fsr, lambert = Drycastle.MapLoader.MapLoader.PerfLambert, merge = Map.MergeChunkMeshes, ranges = Map.UseDrawRanges }, ["merge_counts"] = Map.MergeCounts,
             ["adapter"] = RenderingServer.GetVideoAdapterName(), ["resolution"] = $"{DisplayServer.WindowGetSize().X}x{DisplayServer.WindowGetSize().Y}",
             ["msaa"] = GetTree().Root.Msaa3D.ToString(), ["vsync"] = DisplayServer.WindowGetVsyncMode().ToString(),
             ["ms_to_route_ready"] = _startMs, ["frame_ms"] = Stats(_s.Select(x => x.Ms).ToList()), ["fps_mean"] = 1000.0 / Math.Max(0.001, _s.Count == 0 ? 1 : _s.Average(x => x.Ms)),

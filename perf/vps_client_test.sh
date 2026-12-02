@@ -104,7 +104,7 @@ fi
   [ ! -s "$log.gpu" ] || awk -F', ' '$3 > 50 { n++; w += $1; c += $2; if ($4 > t) t = $4; if (strtonum($5) % 128 >= 4) cap++ }
     END { if (n) printf "# gpu: power_w=%.1f clock_mhz=%.0f temp_max_c=%d capped_pct=%.0f busy_s=%d\n", w / n, c / n, t, 100 * cap / n, n }' "$log.gpu"
   echo "# cpu: $cpu; adapter: $(grep -m1 -oE 'Vulkan [0-9.]+ - .*|OpenGL API .*' "$log.full" || echo '?')"
-  grep -aE '^client: perf (fps=|scopes |events )' "$log.full" || true
+  grep -aE '^client: perf (fps=|scopes |events )|^map merge:' "$log.full" || true
 } > "$log"
 ssh_vps "cd /opt/drycastle/deploy && docker compose logs server --since $((PLAY / 60 + 3))m 2>/dev/null | grep -E 'server: (stats|prof)'" > "$log.server" || true
 [ "$(grep -c "^client: perf fps=" "$log")" -ge $((PLAY / 10 - 2)) ] || echo "the client did not reach the end of its play: see $log.full" >&2
