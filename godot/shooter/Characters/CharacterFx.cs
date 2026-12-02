@@ -2,6 +2,7 @@ using Godot;
 using Drycastle.Shooter.Models;
 using Drycastle.Shooter.Net.Client.Gear;
 using Drycastle.Shooter.Weapons;
+using Drycastle.ShooterCore.Diagnostics;
 using Drycastle.ShooterCore.Items;
 using Drycastle.ShooterCore.Movement;
 using Drycastle.ShooterCore.Waters;
@@ -372,7 +373,7 @@ public sealed partial class CharacterView : Node3D
     /// <summary>While a gun is firing the weapon kicks about every 0.11 s (a steady automatic rate; the real shots arrive as events, this is the pose only).</summary>
     public override void _Process(double delta)
     {
-        if (ThrottleFar && !_frozen) StepFar((float)delta);
+        if (ThrottleFar && !_frozen) { var pt = ClientProf.Begin(); StepFar((float)delta); ClientProf.End(ClientProf.S.Anim, pt); }
         HighFrame(); // the light and the smoke of a high figure follow its cigarette
         if (!_shooting || _arms == null) { _fireTimer = 0; return; }
         _fireTimer -= (float)delta;
