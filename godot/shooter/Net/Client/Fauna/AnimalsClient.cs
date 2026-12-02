@@ -396,11 +396,15 @@ internal sealed class AnimalsClient : IStandingBodies
         return p.State.Afloat || !RunOver.Contacts(p.State.Speed) ? null : p;
     }
 
+    PhysicsRayQueryParameters3D? _groundQuery;
+
     /// <summary>The ground's height under a guessed throw (one ray down through the static world), or null where there is none: the guess lands and rolls on the ground it is over, not at the height it left.</summary>
     public float? GroundUnder(NVec3 at)
     {
         var from = new Vector3(at.X, at.Y + 3f, at.Z);
-        var hit = _ctx.World.GetWorld3D().DirectSpaceState.IntersectRay(PhysicsRayQueryParameters3D.Create(from, from + Vector3.Down * 40f, CollisionRules.StaticMask(MoverKind.Animal)));
+        var q = _groundQuery ??= PhysicsRayQueryParameters3D.Create(from, from, CollisionRules.StaticMask(MoverKind.Animal)); // one query object, refilled per call (every guessed throw, every frame)
+        q.From = from; q.To = from + Vector3.Down * 40f;
+        var hit = _ctx.World.GetWorld3D().DirectSpaceState.IntersectRay(q);
         return hit.Count > 0 ? hit["position"].AsVector3().Y : null;
     }
 

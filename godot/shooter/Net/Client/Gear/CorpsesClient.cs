@@ -98,10 +98,13 @@ internal sealed class CorpsesClient
         return true;
     }
 
+    PhysicsRayQueryParameters3D? _groundQuery;
+
     /// <summary>The up of the ground under a body (the slope it lies on): a short ray from above its feet. Up when there is none.</summary>
     Vector3 GroundUpAt(Vector3 at)
     {
-        var q = PhysicsRayQueryParameters3D.Create(at + Vector3.Up * 1f, at + Vector3.Down * 1.5f, CollisionRules.StaticMask(MoverKind.Drop));
+        var q = _groundQuery ??= PhysicsRayQueryParameters3D.Create(at, at, CollisionRules.StaticMask(MoverKind.Drop)); // one query object, refilled per call (every collapsing corpse, every frame)
+        q.From = at + Vector3.Up * 1f; q.To = at + Vector3.Down * 1.5f;
         var hit = _ctx.Owned.GetWorld3D().DirectSpaceState.IntersectRay(q);
         return hit.Count > 0 ? hit["normal"].AsVector3() : Vector3.Up;
     }
