@@ -100,8 +100,9 @@ public sealed record DestructionConfig : IVersioned
             throw new DataFileException($"{f}: debris numbers must not be negative");
         if (!(Ram.MinSpeed > 0) || !(Ram.MomentumPerCell > 0) || !(Ram.DentMaxM >= 0) || !(Ram.MarginM >= 0) || !(Ram.ProbeM > 0) || !(Ram.DepthM > 0))
             throw new DataFileException($"{f}: ram numbers must be positive (dent_max_m and margin_m may be 0)");
-        if (!(Ice.FreezeFadeS >= 0) || !(Ice.ThawStepS > 0) || !(Ice.ThawNoiseS >= 0) || !(Ice.ThawMaxS > 0) || Ice.ThawMaxS > 6000 || Ice.ThawSeedsPerTile < 1)
-            throw new DataFileException($"{f}: ice: freeze_fade_s and thaw_noise_s must not be negative, thaw_step_s positive, thaw_max_s 0..6000, thaw_seeds_per_tile at least 1");
+        if (!(Ice.FreezeStepS > 0) || !(Ice.FreezeNoiseS >= 0) || !(Ice.FreezeMaxS > 0) || Ice.FreezeMaxS > 6000 || Ice.FreezeSeedsPerTile < 1
+            || !(Ice.ThawStepS > 0) || !(Ice.ThawNoiseS >= 0) || !(Ice.ThawMaxS > 0) || Ice.ThawMaxS > 6000 || Ice.ThawSeedsPerTile < 1 || !(Ice.BulletRadiusM >= 0))
+            throw new DataFileException($"{f}: ice: freeze_step_s and thaw_step_s must be positive, freeze_max_s and thaw_max_s 0..6000, the noises and bullet_radius_m not negative, the seeds per tile at least 1");
         return this;
     }
 }
@@ -168,11 +169,19 @@ public sealed record RamConfig
     public float DepthM { get; init; } = 0.6f;
 }
 
-/// <summary>house_destruction.json <c>ice</c>: the ice sheet's clocks (docs/ice.md). Thaw times are read in 0.1 s ticks (<c>IceThaw</c>).</summary>
+/// <summary>house_destruction.json <c>ice</c>: the ice sheet's clocks (docs/ice.md). Freeze and thaw times are read in 0.1 s ticks (<c>IcePlan</c>).</summary>
 public sealed record IceSection
 {
-    /// <summary>Seconds the ice takes to appear when it starts to freeze (the client's fade; the cells are whole at once).</summary>
-    public float FreezeFadeS { get; init; } = 60;
+    /// <summary>Seed cells each tile picks for the freeze (besides the shore cells): water cells that freeze first.</summary>
+    public int FreezeSeedsPerTile { get; init; } = 24;
+    /// <summary>Seconds the freeze takes per cell of distance to the nearest seed, shore cell or standing ice.</summary>
+    public float FreezeStepS { get; init; } = 1;
+    /// <summary>A cell freezes up to this many seconds later than its distance says (per-cell noise).</summary>
+    public float FreezeNoiseS { get; init; } = 2;
+    /// <summary>No cell freezes later than this after the freeze starts (the whole freeze takes 60 to 90 s on the village).</summary>
+    public float FreezeMaxS { get; init; } = 90;
+    /// <summary>Radius of the hole a bullet makes in the ice (m); about one cell.</summary>
+    public float BulletRadiusM { get; init; } = 0.3f;
     /// <summary>Seed cells each tile picks for the thaw (besides every removed cell).</summary>
     public int ThawSeedsPerTile { get; init; } = 24;
     /// <summary>Seconds the thaw takes per cell of distance to the nearest seed.</summary>

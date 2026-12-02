@@ -5,6 +5,7 @@ using Drycastle.Shooter.Menu;
 using Drycastle.Shooter.Net.Client.CarPool;
 using Drycastle.Shooter.Net.Client.OwnPlayer;
 using Drycastle.ShooterCore.Colliders;
+using Drycastle.ShooterCore.Ice;
 using Drycastle.ShooterCore.Net;
 using Drycastle.ShooterCore.Vehicles;
 
@@ -231,10 +232,12 @@ internal sealed class FlightClient
             q.CollisionMask = CollisionLayers.World;
             if (_ctx.Me != null) q.Exclude = _washExclude ??= new Godot.Collections.Array<Rid> { _ctx.Me.GetRid() };
             var hit = _ctx.World.GetWorld3D().DirectSpaceState.IntersectRay(q);
-            var surface = _ctx.Water.BodyAt(p.X, p.Z)?.SurfaceY;
+            var body = _ctx.Water.BodyAt(p.X, p.Z);
+            var iced = body != null && _ctx.Water.Ice.Sheet is { } sheet && sheet.Intact(body, p.X, p.Z); // intact ice is ground: dry, at the slab's top, its collider or not yet built (docs/ice.md)
+            var surface = body == null ? null : iced ? IceSheet.TopY(body) : (float?)body.SurfaceY;
             float? under = hit.Count > 0 ? hit["position"].AsVector3().Y : null;
-            var wet = surface is { } sy && (under == null || sy > under);
-            if (wet) under = surface;
+            var wet = !iced && surface is { } sy && (under == null || sy > under);
+            if (wet || iced && surface is { } top && (under == null || top > under)) under = surface;
             if (under is { } y && p.Y - y < RotorFx.WashHeight)
                 wash = (new Vector3(p.X, y, p.Z), s.Rotor * (1f - Mathf.Clamp((p.Y - y) / RotorFx.WashHeight, 0f, 1f)), wet);
         }

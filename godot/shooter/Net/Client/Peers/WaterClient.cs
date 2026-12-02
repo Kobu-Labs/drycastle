@@ -1,4 +1,5 @@
 using Godot;
+using Drycastle.Shooter.Ice;
 using Drycastle.Shooter.Net.Client.CarPool;
 using Drycastle.Shooter.Vehicles;
 using Drycastle.Shooter.Waters;
@@ -6,6 +7,7 @@ using Drycastle.ShooterCore.Data;
 using Drycastle.ShooterCore.Net;
 using Drycastle.ShooterCore.Vehicles;
 using Drycastle.ShooterCore.Waters;
+using Drycastle.ShooterCore.Weapons;
 using NVec3 = System.Numerics.Vector3;
 using WaterPalettes = Drycastle.MapLoader.Waters.WaterPalettes;
 using WaterSurfaces = Drycastle.MapLoader.Waters.WaterSurfaces;
@@ -49,7 +51,7 @@ internal sealed class WaterClient
         if (_ctx.Me != null)
         {
             var feet = _ctx.Me.GlobalPosition;
-            var depth = _ctx.Water.DepthAt(new NVec3(feet.X, feet.Y, feet.Z));
+            var depth = _ctx.Water.WetDepthAt(new NVec3(feet.X, feet.Y, feet.Z)); // intact ice is ground: no wading, no swim pose, no ripples
             var inWater = !_ctx.Driving && depth > 0f; // a rider is in the vehicle, not in the water: its own splash is the vehicle's
             if (UnderwaterFx.WaterCrossing(_meInWater, inWater) != UnderwaterFx.Crossing.None) SplashAt(feet);
             _meInWater = inWater;
@@ -64,7 +66,7 @@ internal sealed class WaterClient
             if (r.Node == null || !r.Node.Visible) { _remoteInWater.Remove(id); continue; }
             if (r.State == EntityState.InVehicle) { _remoteInWater.Remove(id); r.View?.SetSwim(false); continue; } // a rider neither splashes nor swims, however low the hull sits
             var feet = r.Node.GlobalPosition;
-            var depth = _ctx.Water.DepthAt(new NVec3(feet.X, feet.Y, feet.Z));
+            var depth = _ctx.Water.WetDepthAt(new NVec3(feet.X, feet.Y, feet.Z)); // intact ice is ground: no wading, no swim pose, no ripples
             var inWater = depth > 0f;
             if (_remoteInWater.TryGetValue(id, out var was)) { if (UnderwaterFx.WaterCrossing(was, inWater) != UnderwaterFx.Crossing.None) SplashAt(feet); }
             _remoteInWater[id] = inWater;
@@ -82,7 +84,7 @@ internal sealed class WaterClient
         {
             if (rk.Node == null || !GodotObject.IsInstanceValid(rk.Node)) continue;
             var at = rk.Node.GlobalPosition;
-            var inWater = _ctx.Water.DepthAt(new NVec3(at.X, at.Y, at.Z)) > 0f;
+            var inWater = _ctx.Water.WetDepthAt(new NVec3(at.X, at.Y, at.Z)) > 0f;
             if (_rocketInWater.TryGetValue(id, out var was) && UnderwaterFx.WaterCrossing(was, inWater) == UnderwaterFx.Crossing.Enter)
                 SplashAt(at, 0.4f);
             _rocketInWater[id] = inWater;
@@ -98,7 +100,7 @@ internal sealed class WaterClient
     void WaterWalk(Vector3 feet, float depth, float speed, bool grounded, ref double rippleDue, ref float wadeAcc, float dt)
     {
         if (depth <= 0f) { wadeAcc = 0f; return; }
-        var body = _ctx.Water.BodyAt(feet.X, feet.Z);
+        var body = _ctx.Water.OpenBodyAt(feet.X, feet.Z); // null over intact ice: no ripple, no wading splash
         if (body == null) return;
         var at = new Vector3(feet.X, body.SurfaceY + WaterPalettes.WaveOffset(body, feet.X, feet.Z), feet.Z);
         if (depth >= 0.3f && speed >= 1f && _ctx.Now >= rippleDue)
@@ -119,7 +121,7 @@ internal sealed class WaterClient
         var def = _ctx.Vehicles?.Vehicles[v.Kind];
         if (def is not { Medium: VehicleMedium.Amphibious }) return; // land and air vehicles have no waves
         var visual = v.Visual ??= v.Node.GetNodeOrNull<Node3D>(CarFx.VisualName);
-        var body = _ctx.Water.BodyAt(p.X, p.Z);
+        var body = _ctx.Water.OpenBodyAt(p.X, p.Z); // intact ice is ground: the craft does not bob on it
         if (body == null || MathF.Abs(p.Y - body.SurfaceY) > 0.5f)
         {
             if (visual != null && visual.Position != Vector3.Zero) { visual.Position = Vector3.Zero; visual.Rotation = Vector3.Zero; }
@@ -144,16 +146,23 @@ internal sealed class WaterClient
     /// <summary>Splash at the surface directly below <paramref name="p"/> (the body's own splash sound and droplets).</summary>
     void SplashAt(Vector3 p, float size = 1f)
     {
-        var surface = _ctx.Water.SurfaceY(p.X, p.Z);
+        var surface = _ctx.Water.OpenBodyAt(p.X, p.Z)?.SurfaceY ?? float.NaN;
         if (float.IsNaN(surface)) return;
         WaterFx.Splash(_ctx.Owned, new Vector3(p.X, surface, p.Z), size);
     }
 
-    /// <summary>A bullet that crosses a lake surface on its way to the target: a small splash where it meets the water.</summary>
+    /// <summary>
+    /// A bullet that crosses a lake surface on its way to the target: a small splash where it meets the water. Where it ends on intact ice (or crosses it, the collider
+    /// not built yet) there is no splash: ice chips and a small crack instead (<see cref="IceWorldNode.Impact"/>).
+    /// </summary>
     public void BulletSurfaceHit(Vector3 from, Vector3 to)
     {
         if (_ctx.Water.Bodies.Count == 0) return;
-        if (UnderwaterFx.FirstSurfaceCrossing(_ctx.Water, new NVec3(from.X, from.Y, from.Z), new NVec3(to.X, to.Y, to.Z), out var hit))
-            WaterFx.Splash(_ctx.Owned, new Vector3(hit.X, hit.Y, hit.Z), 0.4f);
+        var ice = IceWorldNode.Current;
+        if (ice != null && ice.Impact(to, ImpactSize.Puff, bullet: true)) return;
+        if (!UnderwaterFx.FirstSurfaceCrossing(_ctx.Water, new NVec3(from.X, from.Y, from.Z), new NVec3(to.X, to.Y, to.Z), out var hit)) return;
+        var at = new Vector3(hit.X, hit.Y, hit.Z);
+        if (ice != null && ice.Impact(at, ImpactSize.Puff, bullet: true)) return;
+        WaterFx.Splash(_ctx.Owned, at, 0.4f);
     }
 }

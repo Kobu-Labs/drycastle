@@ -18,6 +18,8 @@ public partial class WaterSurfaces : Node3D
     const float GridCell = 2.5f;
 
     readonly List<(ShaderMaterial Mat, WaterBody Body)> _surfaces = new();
+    /// <summary>The wave_amp each material has now, so it is set only when it moved (a body's calm eases while it freezes).</summary>
+    float[] _amps = [];
 
     /// <summary>Whether reduce motion is on: freezes the waves and normal maps. The shooter points this at its settings; the viewer leaves it off.</summary>
     public static Func<bool> ReduceMotion { get; set; } = () => false;
@@ -78,6 +80,8 @@ public partial class WaterSurfaces : Node3D
             mat.SetShaderParameter("wave_amp", WaterPalettes.WaveAmplitude(body));
             mat.SetShaderParameter("wave_full_m", WaterPalettes.WaveFullDepth);
             _surfaces.Add((mat, body));
+            Array.Resize(ref _amps, _surfaces.Count);
+            _amps[^1] = WaterPalettes.WaveAmplitude(body);
             AddChild(new MeshInstance3D { Mesh = mesh, MaterialOverride = mat, Name = $"Water{body.Id}", CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, ExtraCullMargin = 0.5f });
         }
     }
@@ -85,7 +89,15 @@ public partial class WaterSurfaces : Node3D
     public override void _Process(double delta)
     {
         var t = (float)WaveClock;
-        foreach (var (mat, _) in _surfaces) mat.SetShaderParameter("wave_time", t);
+        for (var i = 0; i < _surfaces.Count; i++)
+        {
+            var (mat, body) = _surfaces[i];
+            mat.SetShaderParameter("wave_time", t);
+            var amp = WaterPalettes.WaveAmplitude(body); // eased to 0 while the body wears ice (docs/ice.md): a crest never pokes through the slab
+            if (amp == _amps[i]) continue;
+            _amps[i] = amp;
+            mat.SetShaderParameter("wave_amp", amp);
+        }
     }
 
     static Vector2 ToGodot(System.Numerics.Vector2 p) => new(p.X, p.Y);

@@ -88,7 +88,7 @@ internal sealed class CorpseServer
             var a = new Vector3(from.X, from.Y, from.Z);
             return _query.Blocked(MoverKind.Drop, a, a + new Vector3(dir.X, dir.Y, dir.Z) * len, out var hit) ? hit.Distance : null;
         }
-        float? Surface(NVec3 p) { var y = _water.SurfaceY(p.X, p.Z); return float.IsNaN(y) ? null : y; } // a body that reaches the water floats there (ADR 0026)
+        float? Surface(NVec3 p) => _water.OpenBodyAt(p.X, p.Z)?.SurfaceY; // a body that reaches open water floats there (ADR 0026); intact ice is ground, it lands on the ice's collider (docs/ice.md)
         foreach (var body in _book.Bodies) body.Fly(dt, Cast, Surface);
         foreach (var d in _ctx.Match.Targets.All) if (!d.Alive) d.Body.Fly(dt, Cast); // a thrown dummy flies like a corpse
     }

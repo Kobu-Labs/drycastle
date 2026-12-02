@@ -9,9 +9,16 @@ namespace Drycastle.ShooterCore.Ice;
 /// </summary>
 public sealed class IceTile
 {
-    internal IceTile(int position, int bodyIndex, WaterBody body, int tx, int ty, HouseGrid grid)
+    internal IceTile(int position, int bodyIndex, WaterBody body, int tx, int ty, HouseGrid grid, int cellCount, ulong[]? originals = null)
     {
-        Position = position; BodyIndex = bodyIndex; Body = body; Tx = tx; Ty = ty; Grid = grid; Cells = new HouseCells(grid);
+        Position = position; BodyIndex = bodyIndex; Body = body; Tx = tx; Ty = ty; Grid = grid; CellCount = cellCount; Cells = new HouseCells(grid);
+        if (originals is null)
+        {
+            originals = new ulong[(grid.Count + 63) >> 6];
+            var cells = grid.Cells.Span;
+            for (var i = 0; i < cells.Length; i++) if (cells[i] != 0) originals[i >> 6] |= 1UL << (i & 63);
+        }
+        Originals = originals;
     }
 
     /// <summary>Index in <see cref="IceSheet.Tiles"/>; the grid's wire index is <see cref="IceSheet.FirstIndex"/> + this.</summary>
@@ -24,6 +31,10 @@ public sealed class IceTile
     public int Ty { get; }
     public HouseGrid Grid { get; }
     public HouseCells Cells { get; }
+    /// <summary>Ice cells the tile is built of (whole): <see cref="HouseCells.RemovedCount"/> equal to this is Open, 0 is whole.</summary>
+    public int CellCount { get; }
+    /// <summary>One bit per cell index, set where the tile has an ice cell: what an Open tile has removed (made once, shared by snapshots).</summary>
+    internal ulong[] Originals { get; }
     /// <summary>The ice's top face (map local z, which is the Godot y).</summary>
     public float TopY => Body.SurfaceY + IceConsts.AboveM;
 }

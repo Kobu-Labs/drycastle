@@ -15,6 +15,8 @@ public static class IceConsts
     public const float AboveM = 0.10f;
     /// <summary>A cell exists only where the body is at least this deep at its centre (m): the ice stops before the bank, and never rests near the bed.</summary>
     public const float MinDepthM = 0.25f;
+    /// <summary>A player under the slab is set on top of it only when it is this far up (m): the last centimetres are the physics' contact, not a jump.</summary>
+    public const float LiftMinM = 0.02f;
     /// <summary>Palette colour of the ice (a pale blue; the client may tint it).</summary>
     public static readonly (byte R, byte G, byte B) Colour = (200, 224, 238);
 }
