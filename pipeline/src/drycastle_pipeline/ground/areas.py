@@ -85,18 +85,14 @@ def dike_ground(geoms: dict[str, BaseGeometry], ways: dict[str, BaseGeometry], d
     return unary_union(parts) if parts else Polygon()
 
 
-def drawn_ground(
+def _drawn(
     patches: dict[str, dict], origin: tuple[float, float], types: dict[str, dict]
-) -> tuple[list[tuple[str, Polygon]], list[str]]:
-    """The hand-drawn ground of the edits' ``ground_patches``: ``(areas, warnings)``, polygons in local metres.
-
-    ``areas`` are ``(type, polygon)``, the winner of an overlap first (the higher ID). A patch of a water type (it has a
-    ``water_y``) makes no ground area: it is a body of water of its own. ``warnings`` name the patches whose type is not in
-    ``types`` (or carries no attribute at all); such a patch is skipped."""
+) -> tuple[list[tuple[str, str, Polygon]], list[str]]:
+    """``(id, type, polygon)`` of every hand-drawn ground patch, the winner of an overlap (the higher ID) first, and the warnings."""
     from drycastle_pipeline.edits.schema import polygon_ring
     from drycastle_pipeline.ground.patches import patch_rank
 
-    areas: list[tuple[str, Polygon]] = []
+    areas: list[tuple[str, str, Polygon]] = []
     warnings: list[str] = []
     for pid in sorted(patches, key=patch_rank, reverse=True):
         entry = patches[pid]
@@ -106,8 +102,20 @@ def drawn_ground(
             continue
         if "water_y" in entry:
             continue
-        areas.append((name, Polygon([(x - origin[0], y - origin[1]) for x, y in polygon_ring(entry["polygon"])])))
+        areas.append((pid, name, Polygon([(x - origin[0], y - origin[1]) for x, y in polygon_ring(entry["polygon"])])))
     return areas, warnings
+
+
+def drawn_ground(
+    patches: dict[str, dict], origin: tuple[float, float], types: dict[str, dict]
+) -> tuple[list[tuple[str, Polygon]], list[str]]:
+    """The hand-drawn ground of the edits' ``ground_patches``: ``(areas, warnings)``, polygons in local metres.
+
+    ``areas`` are ``(type, polygon)``, the winner of an overlap first (the higher ID). A patch of a water type (it has a
+    ``water_y``) makes no ground area: it is a body of water of its own. ``warnings`` name the patches whose type is not in
+    ``types`` (or carries no attribute at all); such a patch is skipped."""
+    areas, warnings = _drawn(patches, origin, types)
+    return [(name, poly) for _, name, poly in areas], warnings
 
 
 def build_ground(
@@ -276,6 +284,72 @@ def with_parcel_types(units: list[dict], edits_path: Path | None) -> list[dict]:
 
     own = {pid: e["ground_type"] for pid, e in load_edits(edits_path).parcels.items() if e.get("ground_type")}
     return [{**u, "ground_type": own[u["id"]]} if u["id"] in own else u for u in units] if own else units
+
+
+PIECE_MIN_M2 = 1.0  # a patch piece or parcel rest under this is a sliver: ignored (the parcel stays as it is)
+
+
+def with_patch_ground(
+    units: list[dict], patches: dict[str, dict], origin: list[float] | tuple[float, float] | None, types: dict[str, dict]
+) -> list[dict]:
+    """``units`` with the hand-drawn ground patches laid over the parcels (ground patches win over the parcel's yard).
+
+    A patch outside the parcels is already a ground area of its type (:func:`drawn_ground`, the parcels stage). Where it lies on
+    a parcel, the parcel is cut: the part under a patch becomes a unit of its own (``<parcel>~<patch>``, the parcel's dict with
+    ``ground_type`` = the patch's type, so :func:`ground_kind` and the detail recipe of that type decide terrain colour and
+    detail: a colour-only type has none) and the parcel keeps the rest (same ID, so its detail is seeded as before). A parcel no
+    patch touches is the same dict; so is every ground area. The rest keeps its place in the list, the pieces follow at the end,
+    so what is indexed by position does not move. Where two patches overlap the higher ID wins."""
+    if not patches or origin is None:
+        return units
+    drawn, _ = _drawn(patches, (origin[0], origin[1]), types)  # the parcels stage already warned about the skipped ones
+    drawn = [(pid, name, poly if poly.is_valid else poly.buffer(0)) for pid, name, poly in drawn]
+    if not drawn:
+        return units
+    winners: list[tuple[str, str, BaseGeometry]] = []  # what each patch shows: its polygon less the patches above it
+    above: BaseGeometry = Polygon()
+    for pid, name, poly in drawn:
+        winners.append((pid, name, poly.difference(above)))
+        above = above.union(poly)
+    out: list[dict] = []
+    pieces: list[dict] = []
+    for u in units:
+        geom = shape(u["polygon"]) if not u["id"].startswith(ID_PREFIX) else None
+        if geom is None or not geom.intersects(above):
+            out.append(u)
+            continue
+        if not geom.is_valid:
+            geom = geom.buffer(0)
+        mine = [(pid, name, g) for pid, name, w in winners if (g := _union_polys(geom.intersection(w))).area >= PIECE_MIN_M2]
+        if not mine:
+            out.append(u)
+            continue
+        for pid, name, g in mine:
+            pieces.append({
+                **u, "id": f"{u['id']}~{pid}", "ground_type": name, "buildings": [], "area": round(g.area, 2),
+                "anchor": [round(c, 3) for c in g.representative_point().coords[0]], "polygon": g.__geo_interface__,
+            })
+        rest = _union_polys(geom.difference(unary_union([g for _, _, g in mine])))
+        if rest.area >= PIECE_MIN_M2:
+            out.append({**u, "area": round(rest.area, 2), "polygon": rest.__geo_interface__})
+    return out + pieces
+
+
+def _union_polys(g: BaseGeometry) -> BaseGeometry:
+    """The polygons of ``g`` only (a cut can leave lines and points) as one geometry."""
+    return unary_union(_polys(g))
+
+
+def patched_units(doc: dict, edits_path: Path | None, types: dict[str, dict]) -> list[dict]:
+    """The units of a ``parcels.json`` document as the look of the ground reads them (terrain colour, detail): parcels and ground
+    areas, the ground type of the edits laid on the parcels (:func:`with_parcel_types`) and the ground patches on top
+    (:func:`with_patch_ground`)."""
+    units = with_parcel_types(ground_units(doc), edits_path)
+    if edits_path is None:
+        return units
+    from drycastle_pipeline.edits.schema import load_edits
+
+    return with_patch_ground(units, load_edits(edits_path).ground_patches, doc.get("origin_epsg5514"), types)
 
 
 def water_kinds(types: dict[str, dict]) -> set[str]:

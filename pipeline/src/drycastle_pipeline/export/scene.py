@@ -32,9 +32,9 @@ from drycastle_pipeline.ground.areas import (
     ground_kind,
     ground_types,
     ground_units,
+    patched_units,
     type_colours,
     water_kinds,
-    with_parcel_types,
 )
 from drycastle_pipeline.ground.patches import node_name, patch_meshes, plan_patches
 from drycastle_pipeline.props.fencestyles import resolve, section_docs, wall_parts
@@ -418,7 +418,7 @@ def _add_terrain_nodes(
     """The ``terrain`` and ``terrain_collision`` node of every terrain chunk."""
     t = scene.terrain
     tcfg = load_section("terrain", rules_path)
-    colours = ParcelColours(with_parcel_types(ground_units(parcels_doc), edits_path), {**tcfg["colours"], **type_colours(types)}, tcfg.get("colour_blend"),
+    colours = ParcelColours(patched_units(parcels_doc, edits_path, types), {**tcfg["colours"], **type_colours(types)}, tcfg.get("colour_blend"),
                             _swamp_colours(ground_units(parcels_doc), types, pplan, t, rules_path))
     dec = int(tcfg["collision_decimate"])
     grey = np.array(GREY, np.uint8)
