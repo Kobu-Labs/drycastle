@@ -36,6 +36,8 @@ public partial class UradDoorNode : DoorNode
     float _glassIn;
     int _glassDone;
 
+    protected override bool SleepsIdle => false; // its _Process looks for the panes and turns itself off
+
     public override void _Process(double delta)
     {
         if (_glassPrefix == null || _glassDone >= 3) { SetProcess(false); return; }

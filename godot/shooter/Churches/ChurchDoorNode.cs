@@ -55,6 +55,8 @@ public partial class ChurchDoorNode : DoorNode
         if (Draws) ChurchInterior.Set(true);
     }
 
+    protected override bool SleepsIdle => false; // it asks every frame whether the camera is inside the church
+
     public override void _Process(double delta)
     {
         base._Process(delta);
