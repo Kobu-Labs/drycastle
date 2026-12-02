@@ -95,7 +95,7 @@ internal sealed class LifeEvents
         _lossDeath(d.Victim);
         _progress.RecordDeath(d.Victim);
         _streaks.Death(d.Victim);
-        _remains.Spawn(d.Victim);
+        _remains.Spawn(d.Victim, d.Killer != d.Victim && _ctx.Match.Get(d.Killer) is not { Sandbox: true } && _ctx.Match.Get(d.Victim) is not { Sandbox: true }); // a sandbox kill counts for nothing
         _ctx.Broadcast(EventKind.Death, MatchCodec.Encode(new DeathMsg(d.Victim, d.Killer, d.RespawnDelay, _deathPush.TakeFlight(d.Victim))));
     }
 

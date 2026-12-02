@@ -15,7 +15,7 @@ namespace Drycastle.Shooter.Net.Server.MineralLog;
 /// Finding minerals on the server (#401, GLOSSARY "Mineral node", "Find"). The world has mineral nodes (crystals); a player holds the interact key at one and the client sends
 /// <see cref="EventKind.MineralPick"/>. The server checks reach, that the mineral is active now (<see cref="MineralActivity"/>: each mineral has its own criteria) and that the player
 /// has not found it and that the node is not under ice (a node on the bed of a frozen water body needs a hole, `Water.UnderIce`), then records the find in the <see cref="MineralBook"/> (so the place among the finders needs no database) and queues it to the store. The book is replayed from the
-/// store at start; a pick before it is read is ignored. Only stored players find (like the Hunter's Log, guests and bots are not logged). Static nodes never go away; a dynamic one (a creature's drop, GLOSSARY "Mineral") lies for anybody until its minute is over or the round ends; a Bloodstone also goes with its first taker. Nodes are the same for
+/// store at start; a pick before it is read is ignored. Only stored players find (like the Hunter's Log, guests and bots are not logged). Static nodes never go away; a dynamic one (a creature's drop, GLOSSARY "Mineral") lies for anybody until its minute (Nazium: two) is over or the round ends; a Bloodstone also goes with its first taker. Nodes are the same for
 /// everyone; the nodes and whether each is active go to everyone (changes only), the finds to their owner.
 /// </summary>
 internal sealed class MineralsServer
@@ -34,6 +34,9 @@ internal sealed class MineralsServer
     readonly Random? _rng;
     readonly Func<WorldQuery>? _query;
 
+    /// <summary>The bunkers that have their Nazium this round.</summary>
+    readonly HashSet<string> _naziumIn = new();
+
     MineralBook? _book;
     Task<IReadOnlyList<MineralFind>>? _load;
     double _retryAt;
@@ -47,7 +50,7 @@ internal sealed class MineralsServer
     /// <param name="snow">It is snowing (<see cref="Drycastle.Shooter.Net.Server.Weather.WeatherServer.Snow"/>): Frostbite's rule.</param>
     /// <param name="water">The map's water, whose ice sheet says whether a node on a bed is under ice (a pick is refused then).</param>
     /// <param name="opalSpots">Where the opal can stand: a spot in each hollow house (<see cref="Drycastle.ShooterCore.Buildings.HouseRooms"/>); each round it is in one of them, at random.</param>
-    /// <param name="query">The world's rays: the ground a Bloodstone lies on.</param>
+    /// <param name="query">The world's rays: the ground a Bloodstone lies on and the floor under Nazium.</param>
     /// <param name="holyMassPeaceful">A Holy Mass was completed with no pastor killed, within holystone_seconds (60 s), and this round has not ended nor a new Mass begun (Holystone's rule, <see cref="HolyMassEvent.Peaceful"/>).</param>
     public MineralsServer(ServerContext ctx, IProgressionStore? store, Func<IReadOnlyList<MineralDrop>> drops, Func<IReadOnlyList<MineralNodeSpec>> statics, Func<bool> holyMassPeaceful, Func<bool> storm, Func<bool>? snow = null, Water? water = null, Func<IReadOnlyList<System.Numerics.Vector3>>? opalSpots = null, Random? rng = null, Func<WorldQuery>? query = null)
     {
@@ -118,10 +121,22 @@ internal sealed class MineralsServer
         if (_query?.Invoke().Ground(MoverKind.Player, at, 1f, 500f) is { } ground) OnDropped(drop with { At = ground.Position.ToNumerics() });
     }
 
+    /// <summary>A bunker holds enough killed players (<see cref="MineralRules.NaziumCorpses"/>): Nazium stands on the floor where the newest lies for <see cref="MineralRules.NaziumSeconds"/>. Once a round per bunker.</summary>
+    public void OnBunkerFull(string bunker, Vector3 at)
+    {
+        if (_nodes == null || _naziumIn.Contains(bunker)) return;
+        var floor = _query?.Invoke().Ground(MoverKind.Player, at, 1f, 5f) is { } ground ? ground.Position : at;
+        if (_nodes.AddDrop(new MineralDrop(MineralRules.NaziumId, floor.ToNumerics(), 0), _ctx.Now, MineralRules.NaziumSeconds) is not { } node) { GD.PrintErr("server: no free mineral node id for nazium"); return; }
+        _naziumIn.Add(bunker);
+        NodesChanged();
+        GD.Print($"server: nazium in bunker {bunker} as mineral node {node.Id}");
+    }
+
     /// <summary>A round starts: the drops of the last one are gone and the opal moves to another house.</summary>
     public void RoundStart()
     {
         if (_nodes == null) return;
+        _naziumIn.Clear();
         var gone = _nodes.ClearDrops();
         var before = _nodes.Nodes.Count;
         PlaceOpal();

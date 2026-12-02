@@ -256,7 +256,7 @@ public partial class NetServer : Node
         _riding = new RidingCorpses(_corpses);
         _seats = new CarSeats(_ctx, _fleet, _riding, _shot, _smoke, () => Config.Vehicles, () => Config.Clock.HourAt(_elapsed), id => _streaks.Rules.ControlOf(id) != null);
         _carBlast = new CarBlast(_ctx, _fleet, _carDamage, _seats, _riding, _blasts, _impacts, _splash, _deathPush, _targets, _damage.Deal, (at, attacker) => _scud.Blast(at, attacker), _smoke, Config.Vehicles);
-        _remains = new CorpseServer(_ctx, _corpses, _riding, _seats, _deathPush, _gear, _shot.Query, Config.Water, Config.Weapons, Config.Items, (victim, id, corpse) => _harvester.OnCorpse(victim, id, corpse));
+        _remains = new CorpseServer(_ctx, _corpses, _riding, _seats, _deathPush, _gear, _shot.Query, Config.Water, Config.Weapons, Config.Items, (victim, id, corpse) => _harvester.OnCorpse(victim, id, corpse), () => _areas.Shelters, (bunker, at) => _minerals.OnBunkerFull(bunker, at));
         _bigfoot = new BigfootServer(_ctx, Config.BigfootData, _events, new BigfootTerrain(Config.World, Config.Water), _fleet, _damage.Deal, _deathPush, _rng, Config.Weapons, new BigfootLoot(Config.BigfootData, Config.Items, Config.Weapons, _corpses, _gear), _areas,
             _hunts, () => _gunships, _smoke, CarPose.SeatPos, _progress.Scores, _progress.Award, Config.Levels.Awards.EventWin); // after the corpse book, which follows the same despawns
     }

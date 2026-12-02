@@ -5,7 +5,7 @@ namespace Drycastle.ShooterCore.Mining;
 
 /// <summary>
 /// The mineral nodes of the world (GLOSSARY "Mineral node"): the static ones the places bring (ids 0 to <see cref="FirstDynamicId"/> - 1, never go away) and the dynamic ones a creature's drop makes
-/// (a dead Phoenix's pheonixite, ids from <see cref="FirstDynamicId"/> up), which lie for <see cref="DropLifetimeSeconds"/> (or until the round ends); a pickup does not use one up (but a Bloodstone, <see cref="MineralRules.TakenByOne"/>). A dynamic node is a pickup for anybody: never reserved for whoever
+/// (a dead Phoenix's pheonixite, ids from <see cref="FirstDynamicId"/> up), which lie for <see cref="DropLifetimeSeconds"/> (Nazium <see cref="MineralRules.NaziumSeconds"/>; or until the round ends); a pickup does not use one up (but a Bloodstone, <see cref="MineralRules.TakenByOne"/>). A dynamic node is a pickup for anybody: never reserved for whoever
 /// caused it. The server's tick owns it (not thread-safe); <see cref="Nodes"/> is what <see cref="MineralRules.EncodeNodes"/> carries, so a client that no longer sees a node drops it.
 /// </summary>
 public sealed class MineralNodeSet
@@ -42,7 +42,8 @@ public sealed class MineralNodeSet
     }
 
     /// <summary>A creature's drop becomes a dynamic node at its place. Null when no id is free (128 lie at once).</summary>
-    public MineralNode? AddDrop(MineralDrop drop, double now = 0)
+    /// <param name="lifetime">Seconds it lies.</param>
+    public MineralNode? AddDrop(MineralDrop drop, double now = 0, double lifetime = DropLifetimeSeconds)
     {
         for (var tries = 0; tries < 256 - FirstDynamicId; tries++)
         {
@@ -51,7 +52,7 @@ public sealed class MineralNodeSet
             if (_nodes.Any(n => n.Id == id)) continue;
             var node = new MineralNode(id, drop.MineralId, drop.At);
             _nodes.Add(node);
-            _expires[id] = now + DropLifetimeSeconds;
+            _expires[id] = now + lifetime;
             return node;
         }
         return null;

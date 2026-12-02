@@ -159,6 +159,59 @@ public class CorpseTests
         Assert.Equal(IndexOf("m4a1") + 1, taker.Slot);
     }
 
+    // ---- bunkers ------------------------------------------------------------------------------------------------------
+
+    static Corpse Killed(float x, bool kill = true) => new(7, new Vector3(x, 0, 0), 0f, IndexOf("ak47"), 60) { FromKill = kill };
+    static string? BunkerAt(Vector3 p) => p.X < 0 ? null : p.X < 100 ? "a" : "b";
+
+    [Fact]
+    public void ACorpseInABunkerNeitherExpiresNorGoesForTheCap()
+    {
+        var (world, book, _) = Setup();
+        var inside = book.Add(Killed(1))!.Value;
+        var suicide = book.Add(Killed(2, kill: false))!.Value;
+        var outside = book.Add(Killed(-1))!.Value;
+        Assert.True(book.TrackBunkers(BunkerAt));
+        Assert.False(book.TrackBunkers(BunkerAt)); // nothing new
+        for (var i = 0; i < CorpseRules.MaxCorpses * 2; i++) book.Add(Killed(-5 - i));
+        Assert.Null(book.Get(outside));
+        world.Tick(CorpseRules.LifetimeSeconds + 1);
+        Assert.Equal(new[] { inside, suicide }, book.WithIds.Select(x => x.Id));
+        world.Clear();
+        Assert.Equal(0, book.Count); // the round end takes them
+    }
+
+    [Fact]
+    public void ABunkerIsFullAtSixCorpsesFromKillsAndCountsNoSuicideNorAnotherBunker()
+    {
+        var (_, book, _) = Setup();
+        for (var i = 0; i < 5; i++) book.Add(Killed(i));
+        for (var i = 0; i < 3; i++) book.Add(Killed(10 + i, kill: false));
+        for (var i = 0; i < 5; i++) book.Add(Killed(100 + i));
+        book.Add(Killed(-1));
+        book.TrackBunkers(BunkerAt);
+        Assert.Empty(book.BunkersWithKills(6));
+        book.Add(Killed(42));
+        Assert.True(book.TrackBunkers(BunkerAt));
+        Assert.Equal(("a", new Vector3(42, 0, 0)), Assert.Single(book.BunkersWithKills(6)));
+    }
+
+    [Fact]
+    public void ABunkerPastItsSafetyNetLosesTheOldestThatIsNoKillFirst()
+    {
+        var (_, book, _) = Setup();
+        var kill = book.Add(Killed(0))!.Value;
+        var suicide = book.Add(Killed(1, kill: false))!.Value;
+        for (var i = 2; i < CorpseBook.MaxPerBunker; i++) { book.TrackBunkers(BunkerAt); book.Add(Killed(i)); } // as the server does each tick: in time for the corpse cap
+        Assert.Equal(CorpseBook.MaxPerBunker, book.CorpseCount);
+        book.TrackBunkers(BunkerAt);
+        book.Add(Killed(50));
+        book.TrackBunkers(BunkerAt);
+        Assert.Null(book.Get(suicide));
+        Assert.NotNull(book.Get(kill));
+        Assert.Equal(CorpseBook.MaxPerBunker, book.CorpseCount);
+    }
+
     // ---- cap, expiry, round end --------------------------------------------------------------------------------------
 
     [Fact]

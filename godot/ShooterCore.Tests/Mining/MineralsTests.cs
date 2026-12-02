@@ -243,6 +243,15 @@ public class MineralDropTests
     }
 
     [Fact]
+    public void NaziumBurnsAwayAfterTwoMinutes()
+    {
+        var set = new MineralNodeSet();
+        var node = set.AddDrop(new MineralDrop(MineralRules.NaziumId, default, 0), 10, MineralRules.NaziumSeconds)!;
+        Assert.Empty(set.Expire(129));
+        Assert.Equal(new[] { node.Id }, set.Expire(130));
+    }
+
+    [Fact]
     public void ADynamicNodeRoundTripsInTheNodesPayload()
     {
         var set = new MineralNodeSet();
