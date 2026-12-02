@@ -403,11 +403,12 @@ public partial class Shooter : Node3D
         }
         steps.Add(("glass", new Action(GlassFx.Load)));
         steps.Add(("map picture", new Action(() => { if (ShotFx.Enabled) Maps.MapBase.For(_map)?.Prewarm(Intel.IntelMapTile.TextureSide); }))); // the village sheet of the minimap and the Intel screen: painted on a worker from here (it took the first frame in the match 1.1 s)
-        foreach (var sh in new[] { CharacterView.SuitShaderPath, CharacterView.TuftShaderPath, GunshipOverlay.ShaderPath, DayNightCycle.SkyShaderPath, Buildings.Destruction.HouseWorldNode.ShaderPath, Buildings.Destruction.HouseWorldNode.TexShaderPath, Drycastle.Shooter.Fences.FenceWorldNode.ShaderPath })
+        foreach (var sh in new[] { CharacterView.SuitShaderPath, CharacterView.TuftShaderPath, GunshipOverlay.ShaderPath, DayNightCycle.SkyShaderPath, Drycastle.Shooter.Fences.FenceWorldNode.ShaderPath })
         {
             var path = sh;
             steps.Add((Path.GetFileName(path), () => GD.Load<Shader>(path)));
         }
+        steps.Add(("house_destruction", new Action(Buildings.Destruction.HouseWorldNode.LoadShaders))); // the flat one with the snow code spliced in (#514)
         return steps;
     }
 

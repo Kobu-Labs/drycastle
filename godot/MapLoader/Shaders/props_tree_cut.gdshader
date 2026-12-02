@@ -8,8 +8,12 @@ shader_type spatial;
 render_mode diffuse_burley, specular_schlick_ggx; // StandardMaterial3D's defaults
 
 // @include tree_cut
+// @include snow_cover
+
+varying float up;
 
 void vertex() {
+	up = snow_up(MODEL_NORMAL_MATRIX, NORMAL);
 	bool sun_shadow = PROJECTION_MATRIX[3][3] == 1.0; // orthographic: the directional light's shadow pass (the player's camera is perspective)
 	if (!(UV2.x > 1.0e5 || sun_shadow)) {
 		// drawn only where neither its pack tree nor its card stands: beyond the pack radius and beyond the cards' (no cards: their radius is negative, all is beyond)
@@ -26,7 +30,7 @@ void vertex() {
 }
 
 void fragment() {
-	ALBEDO = COLOR.rgb;
+	ALBEDO = snow_mix(COLOR.rgb, up); // snow on what faces up (tree crowns, roofs), #514
 	ROUGHNESS = 1.0;
 	METALLIC = 0.0;
 	SPECULAR = 0.0;
