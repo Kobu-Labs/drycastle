@@ -245,7 +245,46 @@ Raw: `out/perf/20261202T11*/R1-0.17v-gpu-*`.
 - Not run: `noprepass` (not in this batch), the port with its chunk merge (crash).
 - Port crash: `9cf2c4a9` with the chunk merge on (its default) segfaults about 3 s after start, twice, in a .NET long-running worker thread
   (the map prefetch workers are `TaskCreationOptions.LongRunning`). `--perf-nomerge` runs. Likely the merge arrays read in `PrepareChunk` on the
-  prefetch workers (`e096dc43`, #441 Client perf: merge static chunk meshes per material to cut draw calls (2,317 per frame)); not confirmed.
+  prefetch workers (`e096dc43`, #441 Client perf: merge static chunk meshes per material to cut draw calls (2,317 per frame)). Confirmed and
+  fixed (`ee953e23`, `ff056be3`): next section.
+
+### RTX 4050 Laptop (ssh `gpu`), 2026-12-02, merge fixed; `perf-triangle-cuts`
+
+One session, 12:20-12:45 UTC, every build/variant twice (pass 2 in reverse order). Same route, map and method as above; draws = mean per view.
+Builds: `origin/release-0.17v` `0d695248`; `perf-port-0.17v` `ff056be3` (merge crash fixed, below); `perf-triangle-cuts` `a66d9cc0`
+(`perf-port-0.17v` merged in, plus draw ranges, prefab LODs, shadow-only baked trees, detail-patch ranges). Raw: `out/perf/20261202T12[2-4]*/`.
+
+| Branch | Build | Variant | Pass | Renderer, MSAA | GPU ms mean / p95 | CPU render ms | fps | Draws | Prims mean / p50, M | Card | Capped |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| `origin/release-0.17v` | 0d695248 | base | 1 | Forward+, 2x | 5.37 / 9.3 | 3.07 | 132 | 2757 | 4.10 / 3.30 | 59 W, 2169 MHz, 89 °C | 95 % |
+| `origin/release-0.17v` | 0d695248 | base | 2 | Forward+, 2x | 5.27 / 9.8 | 3.73 | 112 | 2755 | 4.03 / 3.30 | 55 W, 2139 MHz, 90 °C | 96 % |
+| `perf-port-0.17v` | ff056be3 | base (merge on) | 1 | Forward+, 2x | 5.44 / 9.5 | 3.42 | 119 | 2785 | 4.16 / 3.80 | 58 W, 2106 MHz, 89 °C | 96 % |
+| `perf-port-0.17v` | ff056be3 | base (merge on) | 2 | Forward+, 2x | 5.14 / 8.8 | 3.56 | 114 | 2786 | 3.83 / 2.54 | 56 W, 2136 MHz, 89 °C | 93 % |
+| `perf-port-0.17v` | ff056be3 | nomerge | 1 | Forward+, 2x | 5.44 / 9.7 | 3.91 | 108 | 2877 | 4.37 / 3.79 | 54 W, 2102 MHz, 90 °C | 90 % |
+| `perf-port-0.17v` | ff056be3 | nomerge | 2 | Forward+, 2x | 5.61 / 9.6 | 3.97 | 100 | 2872 | 4.46 / 3.87 | 54 W, 2100 MHz, 90 °C | 90 % |
+| `perf-triangle-cuts` | a66d9cc0 | base | 1 | Forward+, 2x | 3.53 / 5.1 | 2.62 | 153 | 2361 | 2.07 / 1.84 | 54 W, 2097 MHz, 90 °C | 94 % |
+| `perf-triangle-cuts` | a66d9cc0 | base | 2 | Forward+, 2x | 3.50 / 4.7 | 2.68 | 147 | 2361 | 2.14 / 1.84 | 53 W, 2144 MHz, 89 °C | 89 % |
+| `perf-triangle-cuts` | a66d9cc0 | base, `--extra=--perf-noranges` | 1 | Forward+, 2x | 4.48 / 6.7 | 3.70 | 114 | 2782 | 3.21 / 3.17 | 53 W, 2116 MHz, 89 °C | 89 % |
+| `perf-triangle-cuts` | a66d9cc0 | base, `--extra=--perf-noranges` | 2 | Forward+, 2x | 4.27 / 6.4 | 3.49 | 123 | 2783 | 2.81 / 2.95 | 53 W, 2131 MHz, 89 °C | 89 % |
+| `perf-triangle-cuts` | a66d9cc0 | mobile | 1 | Mobile, off | 2.05 / 3.5 | 2.12 | 196 | 2412 | 2.11 / 1.88 | 50 W, 2124 MHz, 89 °C | 89 % |
+| `perf-triangle-cuts` | a66d9cc0 | mobile | 2 | Mobile, off | 2.05 / 2.9 | 2.01 | 207 | 2411 | 2.13 / 1.88 | 51 W, 2105 MHz, 90 °C | 93 % |
+
+- Card state: all 12 runs 50-59 W, P0, 2097-2169 MHz, 89-90 °C, capped 89-96 % (SW thermal slowdown): comparable. fps (100-207) follows the
+  hot CPU; GPU ms, draws and primitives are the numbers to read.
+- Merge (port base vs nomerge): draws 2875 to 2786 (-3 %), primitives 4.4 to 3.8-4.2 M, GPU 5.53 to 5.29 ms (-4 %, inside the pass-to-pass
+  spread). Port with merge vs baseline: GPU, draws and primitives within 2 %. Scene nodes 46,670 to 46,433 with the merge: it folds few nodes.
+- `perf-triangle-cuts` vs baseline: GPU 5.32 to 3.52 ms (-34 %), p95 9.5 to 4.9 ms, draws 2756 to 2361 (-14 %), primitives 4.07 to 2.1 M
+  (-48 %), CPU render 3.4 to 2.65 ms.
+- Its draw ranges (`--perf-noranges` off): 4.38 to 3.52 ms, 2783 to 2361 draws, 3.0 to 2.1 M primitives. The rest (LODs, shadow-only trees)
+  against the port: 5.29 to 4.38 ms, 4.0 to 3.0 M primitives, draws unchanged.
+- `perf-triangle-cuts` mobile: 2.05 ms, 2411 draws, 2.1 M primitives (Forward+ 3.52 ms).
+- Exit: every build, the baseline too, prints heap corruption at exit ("corrupted size vs. prev_size" / "double free") and is killed (exit
+  137) after the summary is written; not new.
+- Merge crash, cause: `PrepareChunk` (prefetch worker) read the merge nodes with `GltfState.GetSceneNode`. `GenerateScene` replaces each
+  `ImporterMeshInstance3D` by a `MeshInstance3D` and frees it; the state keeps the freed pointer, so the worker read freed memory (segfault,
+  timing-dependent). Fixed in `ee953e23`: the worker walks the generated scene and maps nodes by their (unique) glTF names. Next failure,
+  `IndexOutOfRange` at load: the merge took the array format from the drawn surface (the engine adds tangents the glTF has not), then read the
+  missing tangents from the kept arrays. Fixed in `ff056be3`: format and lengths from the kept arrays (`ArraysFormat`).
 
 ### NVIDIA T1200 Laptop (development laptop), 2026-11-20
 
