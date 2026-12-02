@@ -62,7 +62,7 @@ public sealed partial class FlightProbe : CharacterBody3D, IFlightWorld
     readonly PhysicsRayQueryParameters3D _groundRay = new() { CollisionMask = WorldMask };
     static readonly Variant HitPosition = "position";
 
-    public float WaterY(float x, float z) => _water.BodyAt(x, z)?.SurfaceY ?? float.NegativeInfinity;
+    public float WaterY(float x, float z) => _water.OpenSurfaceY(x, z);   // intact ice is ground: the ice's collider is in the ground mask (docs/ice.md)
 
     /// <summary>Turns the hull's boxes by the pitch and roll inside the body (which carries the yaw); the rotor disc stays level. A type with no hull list stays upright whatever it is given.</summary>
     void SetTilt(float pitch, float roll)

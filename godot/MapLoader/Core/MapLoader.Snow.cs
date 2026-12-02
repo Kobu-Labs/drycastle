@@ -5,9 +5,10 @@ using Drycastle.MapLoader.Trees;
 namespace Drycastle.MapLoader;
 
 /// <summary>
-/// Which map materials take the snow cover (#514, GLOSSARY "Snow", <see cref="Shaders.SnowCover"/>). Covered: the flat vertex-colour material of the terrain, the roads, the
+/// Which map materials take the snow cover (#514, GLOSSARY "Snow", <see cref="Shaders.SnowCover"/>). Covered: the flat vertex-colour material of the terrain, the
 /// buildings' outsides and the props (<see cref="SnowFlatMaterial"/>, the baked trees' <c>props_tree_cut</c> and the pack trees), the opaque ground textures of the detail
-/// patches (<see cref="GroundSnowMaterial"/>), and the roofs of the buildings with a room inside (<see cref="RoofMaterial"/>). Not covered, they keep their StandardMaterial3D:
+/// patches (<see cref="GroundSnowMaterial"/>), and the roofs of the buildings with a room inside (<see cref="RoofMaterial"/>). The roads (the node "roads": every highway ribbon, footpaths too) do not go white: they take an icy glaze,
+/// the road's colour mixed toward a pale blue-grey and shinier (<see cref="RoadGlazeMaterial"/>, road_map.gdshader). Not covered, they keep their StandardMaterial3D:
 /// water and ice (own shaders), glass panes, the textured fences and walls, and placed objects.
 /// A hollow house (interiors.json) or an enterable landmark (bunkers, church, office, garage) has floors that face up like a roof does, so its material carries
 /// <c>snow_min_y</c>, the height of its ceiling: only what is above it (the roof; an outside wall faces sideways) turns white, the floor, the sills and the stairs under it stay clear.
@@ -30,6 +31,10 @@ public sealed partial class MapLoader
     // The ceiling (map z, metres) less the margin: of each hollow house by building id, of each landmark by parcel id.
     readonly Dictionary<string, float> _houseCeilings = new(), _parcelCeilings = new();
 
+    /// <summary>The chunk node that holds the roads (pipeline export `roads`): all highway ribbons.</summary>
+    const string RoadsNode = "roads";
+    static ShaderMaterial? _roadGlaze;
+
     static Shader SnowFlatShader() => _snowFlatShader ??= TreeCutShaders.Load("flat_map.gdshader");
 
     /// <summary>The shared flat colour material with the snow cover: <see cref="FlatMaterial"/>'s look (shader flat_map) and snow on what faces up.</summary>
@@ -44,6 +49,9 @@ public sealed partial class MapLoader
         return _roofMaterials[worldY] = m;
     }
 
+    /// <summary>The roads' material: <see cref="FlatMaterial"/>'s look, and while it snows an icy glaze (the road showing through, shinier) instead of white snow.</summary>
+    static ShaderMaterial RoadGlazeMaterial() => _roadGlaze ??= new ShaderMaterial { Shader = TreeCutShaders.Load("road_map.gdshader") };
+
     /// <summary>The map's height in the world (the map root is at the origin in the game; the viewer may move it).</summary>
     float WorldY(float mapZ) => mapZ + Root.Position.Y;
 
@@ -56,13 +64,14 @@ public sealed partial class MapLoader
     /// <summary>The world height under which a hollow house is not covered by snow (its ceiling), or a very low one when it has no room (fence walls): for the damaged house's shader.</summary>
     public float HouseSnowMinY(string buildingId) => _houseCeilings.TryGetValue(buildingId, out var y) ? WorldY(y) : EverywhereY;
 
-    /// <summary>The material of a flat node by what it is: a hollow house's or an enterable landmark's visual (its roof), a glass pane (none), anything else (all of it).</summary>
+    /// <summary>The material of a flat node by what it is: a hollow house's or an enterable landmark's visual (its roof), a glass pane (none), the roads (the glaze), anything else (all of it).</summary>
     Material SnowMaterialOf(string baseName)
     {
         if (HouseId(baseName, HouseVisual) is { } bid && _houseCeilings.TryGetValue(bid, out var house)) return RoofMaterial(WorldY(house));
         const string prefix = "parcel_", suffix = "_visual";
         if (baseName.StartsWith(prefix, StringComparison.Ordinal) && baseName.EndsWith(suffix, StringComparison.Ordinal)
             && _parcelCeilings.TryGetValue(baseName[prefix.Length..^suffix.Length], out var parcel)) return RoofMaterial(WorldY(parcel));
+        if (baseName == RoadsNode) return RoadGlazeMaterial();
         return baseName.StartsWith("window_", StringComparison.Ordinal) ? FlatMaterial() : SnowFlatMaterial();
     }
 

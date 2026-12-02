@@ -14,6 +14,8 @@ public partial class WaterSurfaces : Node3D
 {
     /// <summary>The shader is an embedded resource of this assembly (water_surface.gdshader beside this file), so the viewer and the shooter, which are separate Godot projects, draw the same water.</summary>
     const string ShaderResource = "water_surface.gdshader";
+    /// <summary>The surface is drawn before every other blended thing (priority 0), so ripple rings, splashes and glass over the water are not covered by it. What lies under the water draws before this (below it).</summary>
+    public const int RenderPriority = -1;
     /// <summary>Side of the surface mesh's cells (m): the triangles the waves move and the light shades flat.</summary>
     const float GridCell = 2.5f;
 
@@ -70,7 +72,7 @@ public partial class WaterSurfaces : Node3D
             if (mesh == null) { GD.PrintErr($"water: body {body.Id} has no triangulable outline, not drawn"); continue; }
             var pal = WaterPalettes.For(body);
             // drawn before every other transparent thing, so ripple rings, splashes and glass over the water are not covered by it
-            var mat = new ShaderMaterial { Shader = shader, RenderPriority = -1 };
+            var mat = new ShaderMaterial { Shader = shader, RenderPriority = RenderPriority };
             mat.SetShaderParameter("shallow_colour", pal.Shallow);
             mat.SetShaderParameter("deep_colour", pal.Deep);
             mat.SetShaderParameter("flow", pal.Flow);

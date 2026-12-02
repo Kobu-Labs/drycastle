@@ -18,14 +18,14 @@ public class SnowCoverShaderTests
     static string[] CoveredShaders(out string dir)
     {
         dir = Path.Combine(RepoRoot(), "godot", "MapLoader", "Shaders");
-        return Directory.GetFiles(dir, "*.gdshader").Where(f => File.ReadAllText(f).Contains("snow_mix")).ToArray();
+        return Directory.GetFiles(dir, "*.gdshader").Where(f => { var t = File.ReadAllText(f); return t.Contains("snow_mix") || t.Contains("snow_glaze"); }).ToArray();
     }
 
     [Fact]
     public void Every_shader_that_mixes_snow_includes_it_and_is_embedded()
     {
         var covered = CoveredShaders(out var dir);
-        Assert.True(covered.Length >= 4, "flat_map, ground_tex_map, props_tree_cut and pack_tree take the snow");
+        Assert.True(covered.Length >= 5, "flat_map, ground_tex_map, props_tree_cut, pack_tree and road_map take the snow");
         var csproj = File.ReadAllText(Path.Combine(dir, "..", "MapLoader.csproj"));
         Assert.Contains("Shaders/snow_cover.gdshaderinc", csproj);
         foreach (var file in covered)
@@ -57,5 +57,28 @@ public class SnowCoverShaderTests
         // mix(a, b, k * snow_cover): snow_cover = 0 returns the albedo untouched
         Assert.Contains("smoothstep(0.55, 0.85, up) * snow_cover", inc);
         Assert.DoesNotContain("snow_cover", File.ReadAllText(Path.Combine(dir, "..", "Waters", "water_surface.gdshader")));
+    }
+
+    [Fact]
+    public void Roads_take_an_icy_glaze_not_white_snow_driven_by_the_same_global()
+    {
+        var root = RepoRoot();
+        var dir = Path.Combine(root, "godot", "MapLoader", "Shaders");
+        var road = File.ReadAllText(Path.Combine(dir, "road_map.gdshader"));
+        Assert.Contains("// @include snow_cover", road);
+        Assert.Contains("snow_glaze(COLOR.rgb, cover)", road);
+        Assert.DoesNotContain("snow_mix", road);   // never the white of the other ground
+        Assert.Contains("ROUGHNESS = mix(1.0, GLAZE_ROUGHNESS, gloss)", road);
+        var inc = File.ReadAllText(Path.Combine(dir, "snow_cover.gdshaderinc"));
+        // zero cover is zero glaze: the road, fully rough, no specular, as it was
+        Assert.Contains("smoothstep(0.55, 0.85, up) * snow_cover * GLAZE_MAX", inc);
+        Assert.Contains("mix(albedo, GLAZE_ALBEDO, cover)", inc);
+        // the road shows through: the glaze takes at most 60 % of its colour
+        Assert.Contains("const float GLAZE_MAX = 0.6;", inc);
+        // the node "roads" gets the glaze material, and the shader ships in the assembly
+        var snow = File.ReadAllText(Path.Combine(root, "godot", "MapLoader", "Core", "MapLoader.Snow.cs"));
+        Assert.Contains("const string RoadsNode = \"roads\";", snow);
+        Assert.Contains("if (baseName == RoadsNode) return RoadGlazeMaterial();", snow);
+        Assert.Contains("Shaders/road_map.gdshader", File.ReadAllText(Path.Combine(dir, "..", "MapLoader.csproj")));
     }
 }

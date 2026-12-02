@@ -48,6 +48,99 @@ public class IceClientTests
         Assert.Contains(m.Positions.Zip(m.Normals), p => p.Second.Y < -0.99f && MathF.Abs(p.First.Y - (surface - IceConsts.BelowM)) < 1e-4f);
     }
 
+    static (IceMeshData Mesh, WaterBody Body, IceTile Tile) PondMesh()
+    {
+        var w = IceWorlds.Parse(IceWorlds.Rect("R-1", 8, 8, 56, 56, 5.0));   // depth 60 cm a metre from the edge, at most 1.2 m: a shallow rim, a deep middle
+        var sheet = IceSheet.Build(w);
+        w.Ice.Sheet = sheet;
+        var t = sheet.Tiles[0];
+        var quads = new List<Quad>();
+        IceMesher.Surface(sheet, t, quads);
+        var m = new IceMeshData();
+        m.Add(t.Grid, quads, t.Body);
+        return (m, t.Body, t);
+    }
+
+    [Fact]
+    public void Every_vertex_carries_the_depth_under_it_and_the_top_is_cut_every_2_m_to_sample_it()
+    {
+        var (m, body, _) = PondMesh();
+        Assert.Equal(m.Positions.Count, m.Beds.Count);
+        Assert.All(m.Beds, b => Assert.InRange(b, 0f, 1f));
+        for (var i = 0; i < m.Positions.Count; i++)
+        {
+            var p = m.Positions[i];
+            var expect = Math.Clamp(1f - body.DepthAt(p.X, p.Z) / IceConsts.DepthScaleM, 0f, 1f);
+            Assert.Equal(expect, m.Beds[i], 1e-5f);
+        }
+        // the top (and underside) are cut on the lattice: no quad edge is longer than 2 m, so a 48 m pond is many quads, not 6
+        Assert.True(m.QuadCount > 6 * 20, $"{m.QuadCount} quads");
+        var surface = body.SurfaceY;
+        for (var i = 0; i < m.Positions.Count; i += 4)
+        {
+            if (MathF.Abs(m.Normals[i].Y) < 0.99f) continue;
+            var a = m.Positions[i]; var c = m.Positions[i + 2];
+            Assert.True(MathF.Abs(a.X - c.X) <= IceConsts.DepthLatticeCells * IceConsts.CellM + 1e-3f && MathF.Abs(a.Z - c.Z) <= IceConsts.DepthLatticeCells * IceConsts.CellM + 1e-3f);
+            Assert.True(MathF.Abs(a.Y - surface) >= 0.02f);     // the cut never brings a face to the water
+        }
+    }
+
+    [Fact]
+    public void The_middle_of_the_pond_is_deep_and_its_rim_is_shallow_the_sides_are_not_cut()
+    {
+        var (m, body, _) = PondMesh();
+        float Bed(float x, float z)
+        {
+            var best = 0; var d = float.MaxValue;
+            for (var i = 0; i < m.Positions.Count; i++)
+            {
+                if (m.Normals[i].Y < 0.99f) continue;
+                var p = m.Positions[i];
+                var dd = (p.X - x) * (p.X - x) + (p.Z - z) * (p.Z - z);
+                if (dd < d) { d = dd; best = i; }
+            }
+            return m.Beds[best];
+        }
+        var middle = Bed(32f, -32f);
+        var rim = Bed(8.5f, -32f);   // the first cell edge of the ice, about 30 cm of water
+        Assert.True(middle < rim, $"the middle {middle} is deeper (smaller) than the rim {rim}");
+        Assert.InRange(middle, 0.55f, 0.65f);   // 1.2 m deep of a 3 m scale: 1 - 0.4
+        Assert.True(rim > 0.8f);                // under 60 cm
+        // a side face is one quad as before: only up and down faces are cut
+        var sides = 0;
+        for (var i = 0; i < m.Positions.Count; i += 4) if (MathF.Abs(m.Normals[i].Y) < 0.5f) sides++;
+        var plainQuads = new List<Quad>();
+        var sheet = IceSheet.Build(IceWorlds.Parse(IceWorlds.Rect("R-1", 8, 8, 56, 56, 5.0)));
+        IceMesher.Surface(sheet, sheet.Tiles[0], plainQuads);
+        Assert.Equal(plainQuads.Count(q => MathF.Abs(q.Normal.Z) < 0.5f), sides);
+        Assert.True(body.DepthAt(32f, -32f) > 1.1f);
+    }
+
+    [Fact]
+    public void The_depth_data_is_deterministic_and_without_a_body_there_is_none()
+    {
+        var (a, _, t) = PondMesh();
+        var (b, _, _) = PondMesh();
+        Assert.Equal(a.Positions, b.Positions);
+        Assert.Equal(a.Beds, b.Beds);
+        Assert.Equal(a.Hash(), b.Hash());
+        // chunk borders: the cuts are on the grid's lattice, so the quads of two halves of a tile cut on the same lines as the whole
+        var sheet = IceSheet.Build(IceWorlds.Parse(IceWorlds.Rect("R-1", 8, 8, 56, 56, 5.0)));
+        var tile = sheet.Tiles[0];
+        var whole = new List<Quad>(); IceMesher.Surface(sheet, tile, whole);
+        var plain = new IceMeshData(); plain.Add(tile.Grid, whole);
+        Assert.Equal(whole.Count, plain.QuadCount);                         // no body: no cutting
+        Assert.All(plain.Beds, x => Assert.Equal(1f, x));
+        static HashSet<(float, float, float)> Tops(IceMeshData m) => m.Positions.Where((_, i) => m.Normals[i].Y > 0.99f).Select(p => (p.X, p.Y, p.Z)).ToHashSet();
+        var halves = new IceMeshData();
+        foreach (var box in new[] { new CellBox(0, 0, 0, 128, 256, 1), new CellBox(128, 0, 0, 256, 256, 1) })
+        {
+            var qs = new List<Quad>(); IceMesher.Surface(sheet, tile, box, qs); halves.Add(tile.Grid, qs, tile.Body);
+        }
+        var full = new IceMeshData(); full.Add(tile.Grid, whole, tile.Body);
+        Assert.True(Tops(halves).SetEquals(Tops(full)), "the same top vertices whole or in chunks");
+    }
+
     [Fact]
     public void A_solid_rectangle_meshes_to_few_quads_and_a_hole_adds_walls()
     {
