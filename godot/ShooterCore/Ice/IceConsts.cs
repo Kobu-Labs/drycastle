@@ -1,0 +1,20 @@
+namespace Drycastle.ShooterCore.Ice;
+
+/// <summary>The ice sheet's fixed numbers (docs/ice.md). They are the contract of the grid's shape, so every peer builds the same cells; the clocks are in house_destruction.json <c>ice</c>.</summary>
+public static class IceConsts
+{
+    /// <summary>Cell edge (m): a house's cell.</summary>
+    public const float CellM = 0.25f;
+    /// <summary>Cells along a tile's edge.</summary>
+    public const int TileCells = 256;
+    /// <summary>Tile edge (m): 64. Tiles sit on a fixed lattice of map local metres, tile (0, 0) with its min corner at the map's origin.</summary>
+    public const float TileM = TileCells * CellM;
+    /// <summary>The slab's underside is this far below the water surface (m).</summary>
+    public const float BelowM = 0.15f;
+    /// <summary>The slab's top is this far above the water surface (m). The one cell is <see cref="BelowM"/> + this = 0.25 m: no horizontal face of the ice is at the waterline.</summary>
+    public const float AboveM = 0.10f;
+    /// <summary>A cell exists only where the body is at least this deep at its centre (m): the ice stops before the bank, and never rests near the bed.</summary>
+    public const float MinDepthM = 0.25f;
+    /// <summary>Palette colour of the ice (a pale blue; the client may tint it).</summary>
+    public static readonly (byte R, byte G, byte B) Colour = (200, 224, 238);
+}

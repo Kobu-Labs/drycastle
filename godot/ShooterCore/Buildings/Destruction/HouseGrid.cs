@@ -23,6 +23,9 @@ public sealed class HouseGrid
     /// <summary>Palette index per cell, 0 = air, over i = x + nx*(y + ny*z).</summary>
     public ReadOnlyMemory<byte> Cells { get; }
 
+    /// <summary>A grid that floats: all its solid cells are ice (docs/ice.md). It has no support or load, so a carve is the whole change (<see cref="HouseCells.Apply"/> skips <see cref="Support.Settle"/>).</summary>
+    public bool Floats { get; }
+
     readonly float _cos, _sin;
 
     public HouseGrid(ushort index, string id, Vector3 origin, float yaw, float cell, int nx, int ny, int nz,
@@ -35,6 +38,8 @@ public sealed class HouseGrid
         foreach (var c in cells.Span) if (c >= palette.Length) throw new ArgumentException($"house {id}: palette index {c} out of range");
         Index = index; Id = id; Origin = origin; Yaw = yaw; Cell = cell; Nx = nx; Ny = ny; Nz = nz; Palette = palette; Cells = cells;
         _cos = MathF.Cos(yaw); _sin = MathF.Sin(yaw);
+        Floats = true;
+        for (var k = 1; k < palette.Length; k++) if (palette.Span[k].Material != CellMaterial.Ice) Floats = false;
     }
 
     public int Count => Nx * Ny * Nz;

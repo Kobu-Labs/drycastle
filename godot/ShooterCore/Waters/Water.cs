@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Numerics;
 using System.Text.Json;
 using Drycastle.ShooterCore.Data;
+using Drycastle.ShooterCore.Ice;
 using Drycastle.ShooterCore.Movement;
 
 namespace Drycastle.ShooterCore.Waters;
@@ -216,10 +217,18 @@ public sealed class Water
     /// <see cref="MoveState.WaterDepth"/> is the depth at the feet; <see cref="MoveState.ShoreDistance"/> is the distance
     /// to the body's shoreline, filled only in deep water (it decides whether a jump hops out).
     /// </summary>
-    public void Sample(ref MoveState s)
+    public void Sample(ref MoveState s) => Sample(ref s, null);
+
+    /// <summary>
+    /// <see cref="Sample(ref MoveState)"/> over ice (docs/ice.md): feet within the slab, on an intact ice cell of the body, are on dry ground (depth 0, no
+    /// water surface), as the ice's collider will hold them. Feet under the slab are still in the water, and a removed cell is water as before. A null
+    /// <paramref name="ice"/> is the plain sample. The server and the client prediction must pass the same sheet in the same state.
+    /// </summary>
+    public void Sample(ref MoveState s, IceSheet? ice)
     {
         var feet = s.Position;
         var b = BodyAt(feet.X, feet.Z);
+        if (b is not null && ice is not null && feet.Y < b.SurfaceY && feet.Y >= IceSheet.BottomY(b) && ice.Intact(b, feet.X, feet.Z)) b = null;
         if (b is null || feet.Y >= b.SurfaceY)
         {
             s.WaterDepth = 0f;

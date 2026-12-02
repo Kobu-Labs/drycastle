@@ -46,15 +46,15 @@ public sealed class HouseCells
     }
 
     /// <summary>
-    /// Carve (<see cref="Carve"/>), then <see cref="Support.Settle"/> (skipped when the op carved nothing: the state is unchanged), OpSeq++.
-    /// The hash is taken after Settle.
+    /// Carve (<see cref="Carve"/>), then <see cref="Support.Settle"/> (skipped when the op carved nothing: the state is unchanged, and for a grid that
+    /// <see cref="HouseGrid.Floats"/>: ice has no support), OpSeq++. The hash is taken after Settle.
     /// </summary>
     public CarveResult Apply(CarveOp op, DestructionConfig cfg)
     {
         var carved = Carve(op, cfg);
         int[] crumbled = [];
         IReadOnlyList<int[]> fallen = [];
-        if (carved.Length > 0) (crumbled, fallen) = Support.Settle(this, cfg);
+        if (carved.Length > 0 && !Grid.Floats) (crumbled, fallen) = Support.Settle(this, cfg);
         OpSeq++;
         return new CarveResult(carved, crumbled, fallen, Hash());
     }
@@ -194,6 +194,13 @@ public sealed class HouseCells
         if (!Solid(i)) return;
         _removed[i >> 6] |= 1UL << (i & 63);
         _removedCount++;
+    }
+
+    /// <summary>Removes every solid cell (the ice sheet melted; no support pass, no OpSeq change). Same state as removing each one.</summary>
+    internal void RemoveAll()
+    {
+        var cells = Grid.Cells.Span;
+        for (var i = 0; i < cells.Length; i++) Remove(i);
     }
 
     /// <summary>Whether cell <paramref name="i"/> was solid and is removed.</summary>
