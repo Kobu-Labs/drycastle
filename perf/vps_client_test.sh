@@ -1,18 +1,22 @@
 #!/usr/bin/env bash
-# The client load test (docs/perf-investigation/client-64-bots.md): a real client with a window on this machine plays by script
-# (--perf-play: walks, turns, jumps, fires) in a fight of N bots on the live VPS, and its "client: perf" lines are saved. The frame cap and
-# vsync are off, so the numbers are what a frame costs. It RESTARTS THE LIVE SERVER twice: run it when nobody plays.
+# The client load test (docs/perf-investigation/client-64-bots.md): a real client with a window on the measuring machine (ssh HOST, default
+# "gpu", under prime-run, through perf/remote_client.sh) plays by script (--perf-play: walks, turns, jumps, fires) in a fight of N bots on the
+# live VPS, and its "client: perf" lines come back here. The frame cap and vsync are off, so the numbers are what a frame costs.
+# It RESTARTS THE LIVE SERVER twice: run it when nobody plays.
 #
 #   perf/vps_client_test.sh <label>          # log in out/perf/client/<UTC stamp>-<label>.log, summary printed
-#   BOTS=32 PLAY_SECONDS=600 GPU=intel perf/vps_client_test.sh after-fix
+#   BOTS=32 PLAY_SECONDS=600 perf/vps_client_test.sh after-fix
 #   EXPORT=1 perf/vps_client_test.sh <label> # export the client of this checkout first (also done when there is none)
+#   BUILD=out/perf/builds/<commit> EXPORT=0 perf/vps_client_test.sh <label>   # an export of another commit (perf/export_client.sh <ref>)
+#   LOCAL=1 [GPU=intel] perf/vps_client_test.sh <label>                       # on this machine instead: an explicit opt-in
 #
-# The window opens with WORKSPACE=6 (the development machine's window manager puts it on the hidden workspace); set WORKSPACE to choose another.
+# The window opens with WORKSPACE=6 (the window manager puts it on the hidden workspace); set WORKSPACE to choose another.
 #
-# The client is this checkout's committed code, exported to out/perf/client-build (again whenever HEAD moved), with this checkout's map
-# (MAPDIR, default out/village/map: it must be the server's build), assets and assets-private. The server must know the client's protocol
+# The client is this checkout's committed code, exported here to out/perf/client-build (again whenever HEAD moved) and pushed. On the
+# measuring machine it takes the map, assets and private pack of the launcher's install there (it must be the server's map build); with
+# LOCAL=1, this checkout's map (MAPDIR, default out/village/map), assets and assets-private. The server must know the client's protocol
 # version. EXPORT_ONLY=1 stops after the export. The graphics card's state is kept per second (<log>.gpu) and summed in the "# gpu:" line:
-# compare render_gpu_ms only between runs with the same capped_pct. Needs: the ssh key (VPS_KEY), godot with export templates.
+# compare render_gpu_ms only between runs with the same capped_pct. Needs: the ssh key (VPS_KEY), godot with export templates, ssh to HOST.
 set -euo pipefail
 label=${1:?usage: perf/vps_client_test.sh <label>}
 BOTS=${BOTS:-64}
@@ -21,6 +25,7 @@ RES=${RES:-1920x1080}
 GPU=${GPU:-nvidia}
 VPS=${VPS:-root@159.195.244.164}
 VPS_KEY=${VPS_KEY:-$HOME/.ssh/drycastle-vps}
+export HOST=${HOST:-gpu}
 here=$(cd "$(dirname "$0")/.." && pwd)
 MAPDIR=${MAPDIR:-$here/out/village/map}
 dir=${BUILD:-$here/out/perf/client-build}   # BUILD=<a kept copy of this folder> EXPORT=0 runs an earlier commit's export again; the test's own export: never the release export in out/shooter, whose map and assets are copies that go stale
@@ -41,9 +46,17 @@ if [ "${EXPORT:-}" != 0 ] && { [ -n "${EXPORT:-}" ] || [ ! -x "$CLIENT" ] || [ "
   [ -x "$CLIENT" ] || { tail -20 "$out/export.log" >&2; exit 1; }
   echo "$head" > "$dir/commit"
 fi
-ln -sfn "$MAPDIR" "$dir/map"; ln -sfn "$here/assets" "$dir/assets"; ln -sfn "$here/assets-private" "$dir/assets-private"
-[ -x "$CLIENT" ] && [ -e "$dir/map/manifest.json" ] || { echo "no client at $CLIENT, or no map at $MAPDIR" >&2; exit 1; }
-[ -n "${EXPORT_ONLY:-}" ] && { echo "exported: $CLIENT"; exit 0; }
+[ -n "${EXPORT_ONLY:-}" ] && { [ -x "$CLIENT" ] && echo "exported: $CLIENT"; exit 0; }
+if [ -n "${LOCAL:-}" ]; then
+  ln -sfn "$MAPDIR" "$dir/map"; ln -sfn "$here/assets" "$dir/assets"; ln -sfn "$here/assets-private" "$dir/assets-private"
+  [ -x "$CLIENT" ] && [ -e "$dir/map/manifest.json" ] || { echo "no client at $CLIENT, or no map at $MAPDIR" >&2; exit 1; }
+  machine="this machine, gpu env $GPU"; cpu=$(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2 | xargs)
+else  # pushed before the server is touched: an unreachable machine or a game running there stops the test here
+  "$here/perf/remote_client.sh" push "$dir"
+  ssh -o BatchMode=yes "$HOST" 'pgrep -x drycastle-shoot > /dev/null' && { echo "a game is already running on $HOST" >&2; exit 1; }
+  echo "map there: $(ssh -o BatchMode=yes "$HOST" 'cat ~/.local/share/Drycastle/installed.json') (must be the server's build)"
+  machine="$HOST, prime-run"; cpu=$(ssh -o BatchMode=yes "$HOST" "grep -m1 'model name' /proc/cpuinfo" | cut -d: -f2 | xargs)
+fi
 
 if ssh_vps 'cd /opt/drycastle/deploy && docker compose logs server --since 2m 2>/dev/null | grep "server: stats" | tail -1 | grep -q "players [1-9]"'; then
   echo "somebody is playing: not restarting the server" >&2; exit 1
@@ -68,7 +81,11 @@ docker compose up -d --wait 2>&1 | tail -1"
 until ssh_vps 'cd /opt/drycastle/deploy && docker compose logs server --since 10m 2>/dev/null | grep -q "bot navigation from"'; do sleep 5; done
 sleep 10
 
-echo "client in for $PLAY s ($RES, gpu $GPU)"
+echo "client in for $PLAY s ($RES, $machine)"
+if [ -z "${LOCAL:-}" ]; then
+  LOG=$log KILL_AFTER=240 "$here/perf/remote_client.sh" run "$(cut -c1-8 "$dir/commit")" "$label" "$PLAY" --resolution "$RES" --windowed -- --role client \
+    --connect "${VPS#*@}:27015" --name perf-client --perf-play --perf-seconds "$PLAY" --perf-res "$RES" || true  # it may crash on exit, after the play
+else
 profile=$(mktemp -d)  # a new install: the game's default settings
 gpuenv=()
 [ "$GPU" = nvidia ] && gpuenv=(__NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia __VK_LAYER_NV_optimus=NVIDIA_only DRI_PRIME=1)
@@ -80,12 +97,13 @@ fi
     --connect "${VPS#*@}:27015" --name perf-client --perf-play --perf-seconds "$PLAY" --perf-res "$RES" > "$log.full" 2>&1 ) || true  # it may crash on exit, after the play
 rm -rf "$profile"
 [ -z "$smi" ] || kill "$smi" 2> /dev/null || true
+fi
 
 {
-  echo "# client load test: $label; $(date -u +%FT%TZ); commit $(cut -c1-8 "$dir/commit"); bots $BOTS; $RES; gpu env $GPU"
+  echo "# client load test: $label; $(date -u +%FT%TZ); commit $(cut -c1-8 "$dir/commit"); bots $BOTS; $RES; $machine"
   [ ! -s "$log.gpu" ] || awk -F', ' '$3 > 50 { n++; w += $1; c += $2; if ($4 > t) t = $4; if (strtonum($5) % 128 >= 4) cap++ }
     END { if (n) printf "# gpu: power_w=%.1f clock_mhz=%.0f temp_max_c=%d capped_pct=%.0f busy_s=%d\n", w / n, c / n, t, 100 * cap / n, n }' "$log.gpu"
-  echo "# cpu: $(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2 | xargs); adapter: $(grep -m1 -oE 'Vulkan [0-9.]+ - .*|OpenGL API .*' "$log.full" || echo '?')"
+  echo "# cpu: $cpu; adapter: $(grep -m1 -oE 'Vulkan [0-9.]+ - .*|OpenGL API .*' "$log.full" || echo '?')"
   grep -aE '^client: perf (fps=|scopes |events )' "$log.full" || true
 } > "$log"
 ssh_vps "cd /opt/drycastle/deploy && docker compose logs server --since $((PLAY / 60 + 3))m 2>/dev/null | grep -E 'server: (stats|prof)'" > "$log.server" || true

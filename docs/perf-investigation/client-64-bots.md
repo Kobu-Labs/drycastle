@@ -16,19 +16,22 @@ log of every run kept is in `client-logs/`, so a later run can be laid next to i
 ## How to run it
 
 ```
-perf/vps_client_test.sh <label>                 # restarts the live server twice: only when nobody plays; opens a game window for 5.5 minutes
+perf/vps_client_test.sh <label>                 # restarts the live server twice: only when nobody plays; opens a game window on ssh host gpu for 5.5 minutes
 perf/client_summary.py docs/perf-investigation/client-logs/*.log.gz out/perf/client/<stamp>-<label>.log
 ```
 
-- The script exports the committed code to `out/perf/client-build` (again whenever HEAD moved; it refuses a changed `godot/` tree) and uses this
-  checkout's `out/village/map`, assets and `assets-private` (the map must be the server's build). `EXPORT=1` exports again regardless.
+- Since 2026-12-02 the client runs on the measuring machine (ssh `HOST`, default `gpu`: RTX 4050 Laptop, i9-14900HX, under `prime-run`) through
+  `perf/remote_client.sh`; this machine only exports and summarises. `LOCAL=1` runs here (explicit opt-in).
+- The script exports the committed code to `out/perf/client-build` (again whenever HEAD moved; it refuses a changed `godot/` tree) and pushes it.
+  There it uses the map, assets and private pack of the launcher's install (`~/.local/share/Drycastle/game`; it must be the server's map build,
+  printed before the run). `EXPORT=1` exports again regardless; another commit: `perf/export_client.sh <ref>`, then `BUILD=out/perf/builds/<commit> EXPORT=0`.
 - The window opens on the hidden workspace (`WORKSPACE=6`) at a fixed 1920x1080.
-- It restarts the server with the bots, runs the client for 330 s (`PLAY_SECONDS`; `RES`, `GPU=intel`, `BOTS`), keeps the `client: perf` lines,
+- It restarts the server with the bots, runs the client for 330 s (`PLAY_SECONDS`; `RES`, `BOTS`; `GPU=intel` with `LOCAL=1`), keeps the `client: perf` lines,
   and puts the server back. It refuses when somebody plays or an override file is already on the VPS.
 - The card is sampled every second; the log's second line is `# gpu:` (power, clock, temperature, share of time the card was power-capped).
 - `client_summary.py` prints the median over the 10 s windows of each run (the first 3 left out: joining, shaders, the first spawn), the card
   state, the scopes in ms per second and per frame, and the cost per event.
-- `perf/run_route.py` (offline route, no server) runs on the same export.
+- `perf/run_route.py` (offline route, no server) runs on the measuring machine too (`--host`, `--build <ref|export dir|installed>`; `--local` to run here).
 
 The server must know the client's protocol version (an export of another branch may not match the live server). A server without
 `EventKind.ClientReport` still gives a valid run: the log is the client's own; only the dashboard stays empty.
@@ -201,4 +204,63 @@ Not measured: another graphics card or settings, driving and flying, killstreaks
 
 ## GPU time on the offline route
 
-GPU: see below, to be added. (Route runner: `perf/run_route.py`; switches added in `af14785a`.)
+`perf/run_route.py --variants ... --build <ref>`: offline client, 1920x1080, fresh profile (game defaults), frozen clock at the start hour, a
+fixed walk over the spawn points (1.5 s dwell, 0.6 s settle per view), the summary written by `PerfRoute.cs`. GPU / CPU render ms = the engine's
+per-frame render times (mean); draws = mean per view; primitives = mean per frame. Card = mean over the seconds it was busy; capped = share of
+those seconds with a power or thermal clock reason (nvidia-smi `clocks_event_reasons`, mask 0x6c).
+
+### RTX 4050 Laptop (ssh `gpu`), 2026-12-02
+
+Exports made here (`perf/export_client.sh`), pushed with `perf/remote_client.sh`; map `map-20261128-8d788d30` (the 0.16 launcher install there).
+Baseline = `origin/release-0.17v` `0d695248`; port = `perf-port-0.17v` `9cf2c4a9` run with `--perf-nomerge` (it crashes without, below).
+Raw: `out/perf/20261202T11*/R1-0.17v-gpu-*`.
+
+| Build | Variant | Renderer, MSAA | GPU ms mean / p95 | CPU render ms | fps | Draws | Prims, M | Card | Capped |
+|---|---|---|---|---|---|---|---|---|---|
+| 0d695248 | base | Forward+, 2x | 5.34 / 9.3 | 2.75 | 144 | 2757 | 4.09 | 59 W, 2142 MHz, 89 °C | 99 % |
+| 0d695248 | mobile | Mobile, off | 2.92 / 5.2 | 2.69 | 169 | 4367 | 3.78 | 52 W, 2131 MHz, 91 °C | 94 % |
+| 0d695248 | mobile-msaa2 | Mobile, 2x | 3.39 / 5.5 | 3.09 | 146 | 4367 | 4.39 | 53 W, 2136 MHz, 90 °C | 95 % |
+| 0d695248 | msaa0 | Forward+, off | 5.36 / 9.5 | 3.95 | 108 | 2758 | 4.44 | 53 W, 2147 MHz, 89 °C | 96 % |
+| 0d695248 | scale75 | Forward+, 2x, 0.75 bilinear | 4.73 / 9.1 | 3.92 | 109 | 2757 | 4.01 | 52 W, 2150 MHz, 89 °C | 87 % |
+| 0d695248 | noglow | Forward+, 2x | 5.02 / 8.8 | 3.80 | 111 | 2756 | 4.19 | 53 W, 2098 MHz, 89 °C | 91 % |
+| 0d695248 | noshadow (does not hold in this build) | Forward+, 2x | 5.66 / 9.6 | 4.27 | 96 | 2754 | 4.29 | 52 W, 2047 MHz, 89 °C | 88 % |
+| 9cf2c4a9 | base | Forward+, 2x | 5.41 / 9.6 | 4.35 | 97 | 2877 | 4.29 | 53 W, 2132 MHz, 89 °C | 93 % |
+| 9cf2c4a9 | mobile | Mobile, off | 3.22 / 5.7 | 3.57 | 127 | 4581 | 4.48 | 51 W, 2118 MHz, 90 °C | 88 % |
+| 9cf2c4a9 | mobile-msaa2 | Mobile, 2x | 3.05 / 6.0 | 3.30 | 134 | 4582 | 3.70 | 52 W, 2084 MHz, 90 °C | 91 % |
+| 9cf2c4a9 | msaa0 | Forward+, off | 4.89 / 9.3 | 4.07 | 102 | 2876 | 3.87 | 53 W, 2195 MHz, 90 °C | 92 % |
+| 9cf2c4a9 | scale75 | Forward+, 2x, 0.75 bilinear | 4.80 / 8.8 | 4.19 | 101 | 2877 | 4.16 | 53 W, 2117 MHz, 89 °C | 88 % |
+| 9cf2c4a9 | noglow | Forward+, 2x | 5.01 / 9.3 | 4.41 | 96 | 2875 | 4.30 | 51 W, 2120 MHz, 89 °C | 83 % |
+| 9cf2c4a9 | noshadow | Forward+, 2x | 5.19 / 9.1 | 4.12 | 96 | 2513 | 4.04 | 52 W, 2193 MHz, 89 °C | 88 % |
+
+- Card state: all 14 runs at about 52 W, P0 (dropping to P3-P8 in the loading seconds), 89-91 °C, "SW thermal slowdown" most busy seconds:
+  comparable with each other. The first two runs of the day, cooler, are not: baseline base 4.83 ms at 73 W (196 fps, CPU render 1.93 ms),
+  port nomerge base 5.16 ms at 63 W.
+- The frame is not GPU-bound on this machine: about 5 ms GPU at about 100 fps. fps and CPU render time fell with the heat (196 to 96-144 fps,
+  1.9 to 4.4 ms CPU render) while GPU time hardly moved: fps here measures the hot processor, not the card.
+- Builds: base, msaa0, scale75, noglow within ±0.5 ms of each other, inside the noise of one run each. Draws 2757 vs 2877 (+4 %) without the merge.
+- Mobile is the only switch that clearly pays: GPU time 5.3 to 2.9-3.4 ms (about -40 %), with more draw calls (4.4-4.6k).
+- MSAA, glow and the 0.75 scale move GPU time by 0 to 0.6 ms (under 12 %).
+- The baseline's no-shadow switch does not hold (draws unchanged, GPU time not lower); the port's (`c9779e05`) does: draws 2877 to 2513, 5.41 to 5.19 ms.
+- The baseline's summary names the renderer `forward_plus` for the Mobile runs; the engine's log line ("Forward Mobile") shows Mobile ran.
+- Not run: `noprepass` (not in this batch), the port with its chunk merge (crash).
+- Port crash: `9cf2c4a9` with the chunk merge on (its default) segfaults about 3 s after start, twice, in a .NET long-running worker thread
+  (the map prefetch workers are `TaskCreationOptions.LongRunning`). `--perf-nomerge` runs. Likely the merge arrays read in `PrepareChunk` on the
+  prefetch workers (`e096dc43`, #441 Client perf: merge static chunk meshes per material to cut draw calls (2,317 per frame)); not confirmed.
+
+### NVIDIA T1200 Laptop (development laptop), 2026-11-20
+
+Checkout `2044ffc1` (batch 3 code), 32 views on that day's map, card free (44-45 W, P0, 81-86 °C, power-cap reason only).
+Raw: `out/perf/20261120T20*/gpu11-nvidia-*` of the main checkout.
+
+| Variant | Renderer, MSAA | GPU ms mean / p95 | CPU render ms | fps | Draws | Prims, M | Card |
+|---|---|---|---|---|---|---|---|
+| base | Forward+, 2x | 9.81 / 16.1 | 1.89 | 101 | 1232 | 4.19 | 44 W, 1629 MHz |
+| mobile | Mobile, off | 5.53 / 9.4 | 1.45 | 176 | 2888 | 4.10 | 44 W, 1561 MHz |
+| mobile-msaa2 | Mobile, 2x | 5.85 / 10.3 | 1.51 | 167 | 2888 | 4.13 | 45 W, 1557 MHz |
+| msaa0 | Forward+, off | 9.34 / 15.6 | 1.95 | 105 | 1232 | 4.17 | 45 W, 1625 MHz |
+| scale75-fsr | Forward+, 2x, 0.75 FSR | 9.16 / 15.6 | 1.70 | 107 | 1232 | 4.15 | 44 W, 1601 MHz |
+| noglow | Forward+, 2x | 8.56 / 15.0 | 1.80 | 115 | 1232 | 4.09 | 44 W, 1616 MHz |
+| noprepass | Forward+, 2x, no depth prepass | 9.13 / 15.2 | 1.20 | 108 | 1232 | 4.39 | 44 W, 1610 MHz |
+
+- Base run 3 times in that batch: 9.76-9.81 ms. On the T1200 the frame was GPU-bound (fps = 1000 / GPU ms).
+- Same picture as on the 4050: Mobile about -44 %, every other switch -5 to -13 %.

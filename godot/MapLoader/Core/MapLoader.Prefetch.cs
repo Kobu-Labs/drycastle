@@ -193,10 +193,20 @@ public sealed partial class MapLoader
         Dictionary<MeshInstance3D, Godot.Collections.Array>? mergeArrays = null;
         if (merge && !collisionOnly)
         {
+            // walk the scene, not state.GetSceneNode: GenerateScene replaces each ImporterMeshInstance3D by a MeshInstance3D and frees it, but the
+            // state still points at the freed node (reading it segfaulted this worker). glTF node names are unique and are the scene nodes' names.
+            var byName = new Dictionary<string, int>();
+            for (var i = 0; i < nodes.Count; i++) if (nodes[i].Mesh >= 0) byName[nodes[i].ResourceName] = i;
             mergeArrays = new();
-            for (var i = 0; i < nodes.Count; i++)
+            var walk = new Stack<Node>();
+            walk.Push(scene);
+            while (walk.Count > 0)
             {
-                if (nodes[i].Mesh < 0 || state.GetSceneNode(i) is not MeshInstance3D mi || !MergeCandidate(mi.Name.ToString())) continue;
+                var n = walk.Pop();
+                for (var c = 0; c < n.GetChildCount(); c++) walk.Push(n.GetChild(c));
+                if (n is not MeshInstance3D mi) continue;
+                var name = mi.Name.ToString();
+                if (!byName.TryGetValue(name, out var i) || !MergeCandidate(name)) continue;
                 var mesh = meshes[nodes[i].Mesh].Mesh;
                 if (mesh.GetSurfaceCount() != 1 || mesh.GetSurfacePrimitiveType(0) != Mesh.PrimitiveType.Triangles) continue;
                 SplitPropsTrees(mi, mesh.GetSurfaceArrays(0), mergeArrays); // MapLoader.Merge.cs: the baked trees apart from the fences
