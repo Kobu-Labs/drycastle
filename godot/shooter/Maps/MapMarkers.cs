@@ -32,7 +32,7 @@ public sealed class MapMarkers
     public GunfireBlips? Blips { get; set; }
     /// <summary>The player's waypoint (set by clicking the tactical map): drawn on both maps and in the world.</summary>
     public Waypoint Waypoint { get; } = new();
-    /// <summary>Team deathmatch: pings use the enemy colour (orange) and friends and squad mates are drawn.</summary>
+    /// <summary>Team deathmatch: pings use the enemy colour (orange) and friends are drawn. Squad mates are drawn whenever there are any (open world too).</summary>
     public bool TeamColours { get; set; }
 
     /// <summary>True the first time a player is set; the minimap uses it to start its eased yaw without a sweep from zero.</summary>

@@ -93,7 +93,7 @@ public sealed partial class Minimap : Control
     /// <summary>Teammates' positions (ground x, z), drawn in team deathmatch only. Copied, so the caller may reuse its list.</summary>
     public void SetFriendDots(IReadOnlyList<Vector2> groundXZ) => _markers.SetFriends(groundXZ);
 
-    /// <summary>Squad mates (#379): their positions (ground x, z) and names, drawn blue with the name in team deathmatch. Copied.</summary>
+    /// <summary>Squad mates (#379): their positions (ground x, z) and names, drawn blue with the name in team deathmatch and open world. Copied.</summary>
     public void SetSquadDots(IReadOnlyList<(Vector2 At, string Name)> mates) => _markers.SetSquad(mates);
 
     /// <summary>
@@ -148,7 +148,7 @@ public sealed partial class Minimap : Control
     bool IsAnimated(double now)
     {
         if (_markers.Vehicles.Count > 0 || _markers.Pings.Active(now) || _markers.Trails.Trails.Count > 0 || _markers.Trails.Dots.Count > 0) return true;
-        if (TeamColours && (_markers.Friends.Count > 0 || _markers.Squad.Count > 0)) return true;
+        if ((TeamColours && _markers.Friends.Count > 0) || _markers.Squad.Count > 0) return true;
         if (_markers.Strikes.Live(now).Count > 0) return true;
         if (_markers.Blips is { } blips) { blips.Collect(now, _blipScratch); if (_blipScratch.Count > 0) return true; }
         return false;
@@ -240,12 +240,11 @@ public sealed partial class Minimap : Control
                     c.DrawCircle(p, 7f, ShooterTheme.Outline);
                     c.DrawCircle(p, 5f, ShooterTheme.Good);
                 }
-            if (TeamColours)
-                for (var i = 0; i < _markers.Squad.Count; i++) // squad mates: blue discs in a pale ring, with their names
-                {
-                    var p = centre + Screen(_markers.Squad[i].At, theta, pxPerMetre, inner);
-                    MapGlyphs.Squad(c, p, _markers.Squad[i].Name, 1f);
-                }
+            for (var i = 0; i < _markers.Squad.Count; i++) // squad mates (team deathmatch and open world): blue discs in a pale ring, with their names
+            {
+                var p = centre + Screen(_markers.Squad[i].At, theta, pxPerMetre, inner);
+                MapGlyphs.Squad(c, p, _markers.Squad[i].Name, 1f);
+            }
             var pings = _markers.Pings.Positions(now);
             for (var i = 0; i < pings.Count; i++)
             {

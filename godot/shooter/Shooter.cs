@@ -38,7 +38,7 @@ namespace Drycastle.Shooter;
 ///   --port N                  server listen port (default 27015); --quit-after SECONDS ends the server with a verdict
 ///   --net-sim latency_ms=50,jitter_ms=5,loss=0.03   server and client: delay every outgoing packet, drop that share of the unreliable ones (see NetSim.cs)
 ///   --loss-test N [--loss-measure S] [--loss-out DIR]   server: loss/latency test round for N bots (use with --match-set min_players=N); --loss-bot walker|shooter on the bots (make shooter-loss-test)
-///   --match-set k=v,k=v       server: override match.json values (score_goal, time_limit, respawn_delay, spawn_protection, end_screen_time, min_spawn_distance, min_players)
+///   --match-set k=v,k=v       server: override match.json values (score_goal, time_limit, respawn_delay, spawn_protection, end_screen_time, min_spawn_distance, min_players, mode=ffa|tdm|ow)
 ///   --unlock-all              server: dev mode, every weapon, perk, killstreak and level-gated item unlocked (also DRYCASTLE_UNLOCK_ALL=1); nothing is saved (issue #149)
 ///   --targets N               server: plant N stationary target dummies around the spawn area (0-64; default from match.json, 0; make shooter-server uses 24)
 ///   --allow-sandbox           server: grant sandbox mode (godmode, unlimited ammo, every killstreak on demand, no XP or score) to clients that ask (#156); dev only, make SANDBOX=1
@@ -788,6 +788,12 @@ public partial class Shooter : Node3D
         foreach (var kv in spec.Split(',', StringSplitOptions.RemoveEmptyEntries))
         {
             var p = kv.Split('=');
+            if (p.Length == 2 && p[0] == "mode")
+            {
+                if (p[1] is not ("ffa" or "tdm" or "ow")) throw new InvalidOperationException($"bad --match-set entry {kv} (mode is ffa, tdm or ow)");
+                m.Mode = p[1];
+                continue;
+            }
             if (p.Length != 2 || !float.TryParse(p[1], System.Globalization.CultureInfo.InvariantCulture, out var v)) throw new InvalidOperationException($"bad --match-set entry {kv}");
             switch (p[0])
             {
