@@ -95,6 +95,12 @@ public enum EventKind : byte
     SoccerState = 34,
     /// <summary>Server to everyone: a sound or effect of the soccer match at a point (a kick, a save, a whistle, a goal; <see cref="Soccer.SoccerCodec.EncodeFx"/>).</summary>
     SoccerFx = 35,
+    /// <summary>Server to everyone when the ice changes phase, and to a joiner in its catch-up (<see cref="Ice.IceCodec.EncodePhase"/>: u8 phase, u8 flags, u32 plan seed, i32 unused; docs/ice.md). Kinds 36-38 belong to the ice sheet (#512).</summary>
+    IcePhase = 36,
+    /// <summary>Server to everyone, about ten times a second while an ice plan runs: the plan's tick has reached this (<see cref="Ice.IceCodec.EncodeTick"/>: u16). Clients apply the plan's cells up to it, so a carve op lands on the state it was made on.</summary>
+    IceTick = 37,
+    /// <summary>Server to a joiner, before the <see cref="IcePhase"/> of a freeze or thaw in progress: one message of the removed runs of an ice tile as they were when the plan started (a <see cref="HouseCells"/> payload, <see cref="Buildings.Destruction.HouseCodec.EncodeCells(Buildings.Destruction.HouseCells, int)"/>).</summary>
+    IceStart = 38,
     /// <summary>Client to server: the player's own Respawn, with an optional loadout slot to select first (<see cref="Redeploy.Encode"/>: u8, 255 for none); the server kills them as a suicide (<see cref="MatchSim.ForceDeath"/>).</summary>
     Redeploy = 28,
     /// <summary>Client to server, every ten seconds: the client's performance numbers of the period (<see cref="ClientReport"/>), for the metrics store. A server that does not know it ignores it, so it is not a protocol version.</summary>
@@ -446,7 +452,8 @@ public static class Wire
     //   v90 weather (#230): events 72 WeatherState (the phase, clear or storm, to everyone on a change and to a joiner) and 73 Lightning (a strike's bearing and distance, to everyone)
     //   v91 snow (#510): the weather's phase byte of event 72 WeatherState may be 2 (snow); an older client refuses it
     //   v92 the Soccer event (#509): world entities 59 (Footballer: owner field the look, state byte a FootballerState, hp byte alive + team << 1 + role << 2) and 62 (the soccer ball: state byte its BallPossession); events 34 SoccerState and 35 SoccerFx
-    public const byte ProtocolVersion = 92;
+    //   v93 the ice sheet (#512): events 36 IcePhase (the ice's phase and plan seed, to everyone on a change and to a joiner), 37 IceTick (the running plan's tick, ten a second) and 38 IceStart (a joiner's start state of a freeze or thaw); the ice tiles are carve grids after the houses, so 242 HouseCarve, 243 HouseCells and 249 HouseResync carry them too
+    public const byte ProtocolVersion = 93;
     /// <summary>64-bit FNV-1a: cheap, deterministic, and enough to tell two map builds apart at join (E-06).</summary>
     public static ulong Fnv1a64(ReadOnlySpan<byte> data)
     {

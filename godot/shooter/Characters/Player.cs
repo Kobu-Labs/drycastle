@@ -519,7 +519,15 @@ public partial class Player : CharacterBody3D
         _state.HeadBlocked = _state.Stance != Stance.Stand && HeadBlockedCheck(_state.Stance);
         Prof.End(Prof.S.MoveHead, pt);
         pt = Prof.Begin(Prof.S.MoveLogic);
-        Water.Sample(ref _state);
+        Water.Sample(ref _state, Water.Ice.Sheet);   // intact ice is ground; the server and the prediction hold the same sheet
+        if (_state.IceLift > 0f)
+        {
+            // a freeze grew under the swimmer: set on the slab, in the shared step, so the server and the prediction agree
+            GlobalPosition += Vector3.Up * _state.IceLift;
+            _state.Position.Y += _state.IceLift;
+            _state.Velocity.Y = Mathf.Max(_state.Velocity.Y, 0f);
+            _state.IceLift = 0f;
+        }
         _state.FloorTooSteep = IsOnFloor() && GetFloorNormal().Y < Mathf.Cos(Mathf.DegToRad(MoveConsts.ProneMaxSlopeDegrees));
         _state.ProneBlocked = _inVehicle;
         if (Ladders.Count > 0 && Ladders.Climb(ref _state, input, dt))

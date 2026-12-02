@@ -1,93 +1,112 @@
-# Ice (the ice sheet, #511 core; server #512 and client #513 build on it)
+# Ice (the ice sheet: core #511, server and wire #512, client look #513)
 
-When it snows, ice forms on every water body; it breaks like a house; it thaws. This doc is the contract for the three slices. Decision: ADR 0048. Code: `godot/ShooterCore/Ice/`, namespace `Drycastle.ShooterCore.Ice`. Tests: `godot/ShooterCore.Tests/Ice/`. Pure ShooterCore: no Godot, no Random, no file.
+When it snows, ice grows over every water body cell by cell, it breaks like a house, it thaws. Decision: ADR 0048. Core: `godot/ShooterCore/Ice/` (namespace `Drycastle.ShooterCore.Ice`; pure: no Godot, no Random, no file). Server and client glue: `godot/shooter/Ice/` (`IceServer`, `IceWorldNode`, `IceColliders`). Tests: `godot/ShooterCore.Tests/Ice/`.
 
 ## Rules
 
 | # | rule |
 |---|---|
-| I1 | **Built at load from `water.json`**, same input same bytes on the server and every client. No map format change. Every body, the Morava included. |
+| I1 | **Built at load from `water.json`**, same input same bytes on the server and every client, on a worker thread (never the main thread). No map format change. Every body, the Morava included. |
 | I2 | **Fixed tiles**: 64 m (256 x 256 x 1 cells of 0.25 m) on a lattice of map local metres (tile (0, 0) has its min corner at the map's origin). A body is the set of its non-empty tiles. A tile is a `HouseGrid` (yaw 0: grid +x east, +y north, +z up) so it rides the house carve wire and the house mesher. |
 | I3 | **The slab straddles the waterline**: one cell, underside at surface - 0.15 m, top at surface + 0.10 m. No horizontal face of the ice is within 0.15 m of the water. |
-| I4 | **A cell exists only where** its centre is inside the body's outline (`WaterBody.Contains`), the body's depth there (`DepthAt`, bilinear) is at least 0.25 m, and no body that `Water.BodyAt` prefers there (higher surface; earlier at the same surface) contains the centre. So an intact cell is exactly where that body's water is. |
-| I5 | **Material `ice`** (`CellMaterial.Ice` = 10, appended after concrete), its own `resist` in house_destruction.json `materials.ice` (0.8: brittler than a wall, a 1.5 m blast cuts a 1.9 m hole). **Ice skips `Support.Settle`**: `HouseGrid.Floats` (every solid palette entry is ice) makes `HouseCells.Apply` carve and stop. No weight, strength, debris or fallen parts. |
-| I6 | **An intact cell is ground**, a removed cell is water: `Water.Sample(ref state, sheet)` (below). |
+| I4 | **A cell exists only where** its centre is inside the body's outline (`WaterBody.Contains`), the body's depth there (`DepthAt`, bilinear) is at least 0.25 m, and no body that `Water.BodyAt` prefers there contains the centre. So an intact cell is exactly where that body's water is. |
+| I5 | **Material `ice`** (`CellMaterial.Ice` = 10), its own `resist` (0.8). **Ice skips `Support.Settle`** (`HouseGrid.Floats`): a carve is the whole change. No weight, strength, debris or fallen parts. |
+| I6 | **An intact cell is ground**, a removed cell is water (`Water.Sample`, below). Each cell is **solid and walkable the moment it grows**: no fade in the rules (a look may fade, #513). |
 | I7 | **Deterministic**: integer maths after the build; no `Random`; the hash is murmur3's finalizer; no hash-set order. Tiles are ordered body, then row (Ty), then column (Tx). |
-| I8 | **One state machine**, `Ice.Phase` (`IceCycle.Spec`, in docs/state-machines.md): Open -> Freezing -> Frozen -> Thawing -> Open; Thawing -> Freezing when snow returns. |
+| I8 | **One state machine**, `Ice.Phase` (`IceCycle.Spec`, docs/state-machines.md): Open -> Freezing -> Frozen -> Thawing -> Open; Freezing -> Thawing and Thawing -> Freezing when the weather turns (the plan is made from the state it has). |
+| I9 | **Freezing is a flood fill, the mirror of the thaw**: made from the same cells as the buildings, grown from the shore, from seeds and from ice that still stands. |
 
 ## Build
 
 ```csharp
-var sheet = IceSheet.Build(water, firstIndex: houses.Count + fences.Count);   // tile k is grid FirstIndex + k
+var sheet = IceSheet.Build(water, firstIndex: houseGrids);   // tile k is grid FirstIndex + k
 ```
 
-- `sheet.Tiles` (`IceTile`: `Position`, `Grid`, `Cells` (`HouseCells`), `Body`, `BodyIndex`, `Tx`, `Ty`), `sheet.CellCount`, `sheet.Hash()` (FNV over the tiles' `HouseCells.Hash()`).
-- **Wire index**: `tile.Grid.Index = firstIndex + tile.Position` (u16; the build throws past 65535). Pass the same `firstIndex` on the server and the clients: the number of grids the house file holds (houses and fences, sorted as in house_voxels.bin). Grid ids are `ice:<body id>:<tx>:<ty>`.
-- Build once per map load, before any carve. The village: 188 tiles, 2.87 M cells (179,000 m2; Morava 138 tiles, 2.0 M) in about 0.6 s Release (0.8 to 1.3 s Debug). A body too shallow everywhere (max depth under 0.25 m), or covered entirely by a higher body (A-0006 under GP-0023), has no tiles.
-- Carve: `sheet.TilesNear(x, z, radius, list)` (Godot ground axes) gives the candidate tiles in order; each answers `CarveOp.From(tile.Grid, mapLocalPoint, radius)` (map local: x east, y north = -z, z up) and `tile.Cells.Apply(op, cfg)`. The result has no Crumbled and no Fallen. The carve of a 14 m radius (a MOAB) costs 0.04 ms in Release.
-- Everything else of a house grid applies to a tile: `HouseCells.Hash`, `EncodeRemoved`/`DecodeRemoved`, `Restore`. Nothing of the support, fracture or debris code does.
+- `sheet.Tiles` (`IceTile`: `Position`, `Grid`, `Cells` (`HouseCells`), `Body`, `Tx`, `Ty`, `CellCount`), `sheet.CellCount`, `sheet.Hash()`, `Snapshot()` (a copy of every tile's cells, for a plan or a joiner), `Reset()` (Open: every cell removed, op counts 0), `Restore()`.
+- **Wire index**: `tile.Grid.Index = firstIndex + tile.Position` (u16). `firstIndex` is the house grids' count (the highest house grid index + 1: `HouseDestructionServer.GridCount`, `HouseWorldNode.GridCount`; 0 with no house file). Fences have their own events and use no grid index. Grid ids are `ice:<body id>:<tx>:<ty>`.
+- The village: 188 tiles, 2.87 M cells in about 0.6 s Release, on a worker (`Task.Run`, started where the map is loaded, on the server in `IceServer`'s constructor and on the client in `IceWorldNode.Create`). Nothing ice-related waits for it: until it is built there is no sheet (`Water.Ice.Sheet` is null) and events for it are held.
+- Carve: `sheet.TilesNear(x, z, radius, list)` (Godot ground axes), then per tile `CarveOp.From(tile.Grid, mapLocalPoint, radius)` (map local: x east, y north = -z, z up), `tile.Cells.Carves(op, cfg)` (would it remove a cell: a dry run) and `tile.Cells.Apply(op, cfg)`.
 
-## Sampling (`Water.Sample`)
+## Sampling (`Water.Sample`, `Water.OpenBodyAt`)
 
-`water.Sample(ref state, sheet)` is `Sample(ref state)` with one more rule: when the feet are over a body, below its surface, at or above the slab's underside (surface - 0.15), and the cell under them is intact, the feet are on dry ground (`WaterDepth` 0, `WaterSurfaceY` NaN, `ShoreDistance` MaxValue). Feet below the slab (a swimmer under the ice) are still in water; a removed cell is water. A null sheet is the old call, byte for byte. The server and the client prediction must pass the same sheet in the same state, or they disagree on a step.
+`Water` holds the sheet (`water.Ice`, an `IceHandle` the server's and the client's worker fill when the sheet is built), so whoever has the water can ask. `water.Sample(ref state, water.Ice.Sheet)` is `Sample(ref state)` with one more rule: feet over a body, below its surface, in a column whose cell is intact are on dry ground (`WaterDepth` 0, `WaterSurfaceY` NaN), whatever their height; swimming is at the surface only, so the one under a slab is somebody the ice has just grown over, and `MoveState.IceLift` says how far up the top of the slab is. `Player` (the server's body and the client's prediction, one shared step) sets them on it (position and feet up by `IceLift`, no downward speed). A removed cell is water as before. A null sheet is the old call.
 
-- `sheet.Intact(body, x, z)`: the body `Water.BodyAt` gave and the Godot ground point. Two dictionary lookups, no allocation.
-- `IceSheet.TopY(body)` = surface + 0.10: the height of the ground an intact cell stands as. `BottomY(body)` = surface - 0.15. The collider (#512) is `IceMesher.Boxes` (per tile; greedy boxes in grid units; `grid.ToMap` to place them).
+- `water.OpenBodyAt(x, z)` is `BodyAt` that answers null where the ice is intact: `ServerCar.Step` (the amphibious craft is not afloat on ice) and `DriveProbe.WaterY` use it, so the amphibious transport drives on the ice and floats again in a hole.
+- `sheet.Intact(body, x, z)`: two dictionary lookups, no allocation. `IceSheet.TopY(body)` = surface + 0.10; `BottomY(body)` = surface - 0.15.
 
 ## Meshing and the anti-flicker rules
 
-`IceMesher.Surface(sheet, tile, quads)` (and the `CellBox` region form, for re-meshing a hole's chunk) gives the greedy quads of a tile in grid units (the house mesher's `Quad`, palette 1 = ice). Use it, not `HouseMesher.Surface`, which closes every tile at its edge.
+`IceMesher.Surface(sheet, tile, quads)` (and the `CellBox` region form) gives the greedy quads of a tile in grid units. Use it, not `HouseMesher.Surface`, which closes every tile at its edge.
 
-- **A face only where a solid cell meets a non-solid one.** Across a tile border the neighbour tile of the same body is read: no wall between two solid cells on either side of a border. Test: the area of the faces equals the open sides counted cell by cell, on every tile.
-- **No horizontal face within 2 cm of the water.** The faces are at surface - 0.15 and surface + 0.10. A client must not move them (an extra bias, a skirt) toward the surface; draw the water over the sides as it does.
-- **No cell where the depth is under 0.25 m** (I4), so the ice stops before the bank and its underside (surface - 0.15) is always at least 0.10 m above the bed at the cell's centre.
-- Quads are per tile; a client meshes a tile when a carve or a melt changes it (`IceThaw.Advance` and `IceCycle.Update` report the tile positions).
+- **A face only where a solid cell meets a non-solid one.** Across a tile border the neighbour tile of the same body is read. Regions that tile the grid give the same faces together as the whole tile.
+- **No horizontal face within 2 cm of the water.** A client must not move the faces toward the surface; draw the water over the sides as it does.
+- **No cell where the depth is under 0.25 m** (I4).
 
 ## Phases (`IceCycle`)
 
 ```
 Open -> Freezing -> Frozen -> Thawing -> Open
-                       ^          |
-                       +----------+   (snow returns: Thawing -> Freezing, everything restored)
+          |   ^                  |
+          |   +------------------+   (snow returns: the freeze is planned from the state it has)
+          +--------------> Thawing   (the snow stops mid-freeze: the thaw is planned from the state it has)
 ```
 
-```csharp
-var cycle = new IceCycle(sheet, destructionConfig.Ice, seed);   // starts Open: melts the whole sheet
-cycle.Update(dt, snowing, changedTiles);                        // server, every tick
-```
+- **Open**: no ice, every cell removed. **Freezing**: cells grow along the freeze plan; ends in Frozen when the last has. **Frozen**: whole, or as carved; the snow stopping starts a thaw. **Thawing**: cells melt along the thaw plan; ends in Open when the last has.
+- One class, both ends of the wire. **Authoritative** (the server): `cycle.Update(dt, snowing, changedTiles)` every tick. A new phase takes `sheet.Snapshot()`, has the plan made from it on a worker (`IceCycle.Worker`; `Inline` for tests), says `PhaseChanged`, and when the plan is ready its clock starts at tick 0; each tick it applies the due cells and says `Ticked(tick)`. **Follower** (a client): `OnPhase`, `OnTick`, `OnStartCells` and `Poll`; no clock, it moves its plan only to the ticks the server says; `Pending` while its plan is being made.
+- **Lockstep.** A plan is a pure function of (the cells at the phase event, the seed, the config); a carve op is applied on the state of the ticks said before it. So a client that applies the server's events in the server's order has the server's cells and every carve hash holds. A client holds the events behind its own plan while it is made (`IceReplica` queues them), so a slow worker delays, never reorders. The server and the clients plan from the cells at the phase event: carves between the event and the plan being ready change the live cells, not the plan.
+- **Round reset** (`RoundReset()`): every cell removed, no plan, Open; said as a phase with the Reset flag; the next update starts a freeze when it snows.
+- A weather change (snow starting or stopping) ends an admin's `/ice freeze|thaw`.
 
-- **Open**: no ice, every cell removed. The wire sends nothing per tile in Open (the phase says it).
-- **Freezing**: entered when it snows in Open or Thawing; every cell is whole at once (`sheet.Restore()`; `changedTiles` gets every tile). The countdown is `ice.freeze_fade_s` (60 s): `cycle.Fade` is 0..1 for the client's fade-in. The ice is solid and reads as ground from the first tick (a decision of #511: only the look fades; change it in #512 if play wants otherwise). It ends in Frozen even if the snow stops.
-- **Frozen**: holes stay. The snow stopping starts the thaw.
-- **Thawing**: `cycle.Thaw` is the plan; the countdown is its total (`TotalMs`). `Update` removes the due cells each tick. Snow returning: back to Freezing.
-- The thaw seed of thaw number n is `cycle.ThawSeed(n)` = hash(base seed, n). **What a peer needs for a thaw**: the removed set at the moment it started (`HouseCells.EncodeRemoved` per tile, which every peer already holds from the carve ops), the seed, and the elapsed time; then `IceThaw.Plan(sheet, seed, cfg.Ice)` and `plan.Advance(elapsedMs)`. A joiner in mid-thaw needs the removed set **as of the thaw's start**, not the current one (the holes it has since lost would be seeds and move every time), then `Advance(elapsed)` in one jump (same state as stepping).
-
-## Thaw (`IceThaw`)
+## Freeze (`IcePlan.Freeze`)
 
 A pure function of (the removed cells when planned, a u32 seed, the `ice` config). In 0.1 s ticks:
 
-1. **Seeds**: every removed cell (a hole), and for each tile K = `thaw_seeds_per_tile` of its intact cells, picked by hash(seed, tile, k) (a tile with K or fewer intact cells makes all of them seeds). Tile identity is (body index, Tx, Ty), not its list position.
-2. **Distance**: breadth-first from all seeds over intact cells, 4 neighbours, across tile borders of the same body. A part of the ice no seed reached (a pocket inside a tile that missed its picks) gets its first cell, by tile then cell index, as a seed.
-3. **Time**: `min(thaw_max_s, distance * thaw_step_s + noise)`, noise = hash(seed, tile, cell) in [0, `thaw_noise_s`], all in whole ticks.
-4. `plan.MeltMs(tile, cell)` (-1 when not planned), `plan.TotalMs`, `plan.Advance(elapsedMs, changedTiles)`: removes every planned cell whose time is at or before elapsed (a counting sort per tile; each call touches only the due cells; never un-removes). A cell carved meanwhile is skipped.
-- On the village with the shipped numbers (24 seeds, 3 s, 4 s noise, max 290 s): whole thaw 285.7 s; median cell 55 s, 95th percentile 127 s (the long thin Morava tiles have the farthest cells; distances reach 91 cells). Plan 0.33 s Release for all 2.87 M cells (3.4 s Debug), 51 ms for `Advance` over the whole thaw at 10 Hz.
+1. **Sources** (time 0 or by distance): every cell still standing (it is not planned), every cell on the **shore** (a cell of an open tile with a missing 4-neighbour: the body's outline or a depth under 0.25 m beside it), and for each tile K = `freeze_seeds_per_tile` of its open cells picked by hash(seed, tile, k, salt 0xF4EE).
+2. **Distance**: breadth-first from all sources over open cells, 4 neighbours, across tile borders of the same body. An open pocket no source reached gets its first cell (by tile, then index) as a source.
+3. **Time**: `min(freeze_max_s, distance * freeze_step_s + noise)`, noise = hash(seed, tile, cell) in [0, `freeze_noise_s`], whole ticks.
+4. `plan.TimeMs(tile, cell)` (-1 when not planned), `plan.TotalMs`, `plan.Advance(sheet, tick, changed)` adds every cell due (never removes; a carved cell not yet due is added when due). The plan also serves as the thaw (`IcePlan.Thaw`: sources are the holes and K intact seeds, melts instead of adds).
+- On the village with the shipped numbers (24 seeds, 1 s, 2 s noise): whole freeze 85.8 s, median cell 14.6 s, 95th percentile 36 s (the cap is 90 s and only a safety). Plan about 0.3 s Release on a worker.
+
+## Thaw (`IcePlan.Thaw`)
+
+Seeds: every removed cell (a hole) and K = `thaw_seeds_per_tile` intact cells per tile; time `min(thaw_max_s, distance * thaw_step_s + noise)`. Shipped: 24 seeds, 3 s, 4 s noise, max 290 s: whole thaw 285.7 s, median 55 s, 95th percentile 127 s. Same hashes and salts as #511's `IceThaw`.
+
+## Wire (protocol 93)
+
+| event | kind | direction | payload |
+|---|---|---|---|
+| `IcePhase` | 36 | to everyone | `IceCodec.EncodePhase`: u8 phase, u8 flags (Reset 1, Join 2, Removed 4), u32 plan seed, i32 tick (-1, unused) |
+| `IceTick` | 37 | to everyone, ten a second while a plan runs | u16 plan tick reached |
+| `IceStart` | 38 | to a joiner | a `HouseCells` payload (243 layout): a tile's removed runs as they were when the plan started |
+| `HouseCarve` | 242 | to everyone | a carve op on an ice tile: its grid index is `FirstIndex + k`; the house layout and desync check (op seq, hash after) |
+| `HouseCells` | 243 | to a joiner, on resync | the tile's removed runs |
+| `HouseResync` | 249 | client to server | an ice tile's grid index: the server answers with 243 |
+
+- Everything the ice says goes through one ordered stream (`IceStream`: the cycle's phase and tick, then the carve ops), sent to the clients that are up to date.
+- **Join** (`IceStream.BeginJoin` -> `IceJoin.Encode` on a worker -> `Complete`): Open: nothing. **Freezing/Thawing**: 38 for every tile that is not the default of its flag (`Removed`: fully removed when the flag is set), then 36 with the Join flag and the plan's seed, then the stream since the plan started (ticks and carve ops, in order): the joiner makes the plan from the start state and replays. **Frozen**: 36 (Join, with its default), 243 for every tile that is not the default or has seen an op (its op count must match), then the carve ops since the capture. A phase change while it was encoded makes the capture stale: it is taken again. The joiner is sent nothing else of the ice until it has all this; then it gets the live stream.
+- The client (`IceReplica`, pure): queues events, applies them within a time budget a frame (1.5 ms) and not while its plan is being made; a desync of a tile asks for a 249 and `RetryResyncs` asks again every 5 s for a tile still waiting.
+
+## Server (`IceServer`)
+
+- Built after the house and fence servers; `Tick(dt)` after the weather's: `Update(dt, _admin ?? weather.Snow)`. **Round start**: ice follows the weather (snowing: a fresh Freezing from Open, else Open). `/ice freeze|thaw` (admin) forces it until the weather changes; `/weather snow|clear` drive it normally.
+- **Carving.** Every blast path that carves houses also carves ice (`WorldBlasts.Blast`, `WorldBlasts.Carve`; `/carve` too), at once, by `house_destruction.json` `carve` (the source's radius). **Bullets**: `SceneryServer.Shot` (every bullet, pellet and vehicle gun round) hands the end of the round to `IceServer.Shot`; if it ended within 1.5 m of a body's surface, a sphere of `ice.bullet_radius_m` (0.3 m, about a cell) is queued, no flood. **Vehicles**: `vehicles.json` `breaks_ice: true` (scud, truck, bus, flak, harvester; not humvee, car, golf_mk2, motorcycle, quad, amphibious): each tick spheres along the vehicle's box, as wide as it, are queued at its feet. Queued ops are deduplicated, skipped when they would take nothing (`Carves`), capped at 512 a tick and sent at the tick's end (`Flush`), so a stopped truck costs one cheap check a tick. The ram of a vehicle against a house wall is unchanged (houses only).
+- **Colliders** (`IceColliders`, the same class on the client): one static body under the map root, per tile 4 x 4 chunks of 64 cells as trimeshes of the live cells' faces (`IceMesher.Surface` region, `HouseFrame.Triangles`, backfaces solid, layer World). A changed tile is meshed on a worker at most once a second; a chunk whose faces did not change is not set again; finished chunks are set within 1.5 ms of main thread a frame. So shots, vehicles and `WorldQuery` see the ice, trailing the cells by a second or two while the whole sheet is freezing. A player or vehicle whose column grew over them is lifted by `Water.Sample` regardless.
+- Cost: nothing ice-related takes more than about 2 ms of the main thread a frame (the sheet, the plans and the joiners' encoding are on workers; events and colliders have a budget).
 
 ## Config: house_destruction.json
 
 ```json
 "materials": { ..., "ice": { "resist": 0.8, "weight": 0, "strength": 0 } },
-"ice": { "freeze_fade_s": 60, "thaw_seeds_per_tile": 24, "thaw_step_s": 3, "thaw_noise_s": 4, "thaw_max_s": 290 }
+"ice": { "freeze_seeds_per_tile": 24, "freeze_step_s": 1, "freeze_noise_s": 2, "freeze_max_s": 90,
+         "thaw_seeds_per_tile": 24, "thaw_step_s": 3, "thaw_noise_s": 4, "thaw_max_s": 290, "bullet_radius_m": 0.3 }
 ```
 
-- `materials.ice` is optional (a file without it gets 0.8 / 0 / 0); the `ice` section too. `thaw_max_s` is 0..6000; `thaw_seeds_per_tile` at least 1; `thaw_step_s` positive.
-- The slab (-0.15 / +0.10 m), the 0.25 m minimum depth, the cell and the tile are constants (`IceConsts`), not config: they are the grid's shape and every peer must agree.
-- Whole thaw = longest distance x step + noise, so 3 to 5 minutes means the step and K are tuned together on the real map (`The_whole_thaw_of_the_real_map_takes_3_to_5_minutes`, 180 to 300 s).
-## For the next slices
+- Both sections optional. `*_max_s` is 0..6000; `*_seeds_per_tile` at least 1; the steps positive. `freeze_fade_s` of #511 is gone.
+- The slab (-0.15 / +0.10 m), the 0.25 m minimum depth, the cell and the tile are constants (`IceConsts`), not config.
+- The whole freeze on the village must take 60 to 90 s (`The_whole_freeze_of_the_real_map_takes_60_to_90_seconds`), the thaw 180 to 300 s.
 
-- **#512 (server, wire)**: build the sheet after the house and fence grids with their count as `firstIndex`; run `IceCycle.Update` with the weather; carve tiles in `WorldBlasts` through the existing house carve path (the grid index is `tile.Grid.Index`); phase event with (phase, elapsed, thaw number); join catch-up per phase (Open: none; Freezing/Frozen: removed runs; Thawing: removed runs as of the start); pass the sheet to `Water.Sample` in the server and in `Player.cs`; the ice collider from `IceMesher.Boxes`.
-- **#513 (client)**: mesh with `IceMesher.Surface`, fade with `cycle.Fade`, re-mesh the tiles `Advance` and carves report; keep the rules above.
-- Frostbite sits on the bed of A-0007 (6 tiles, 130,000 cells) and is taken only while it snows, through a hole in the ice: that rule is #512's; the core only gives the hole.
+## For #513 (client look)
 
-## Not in the core
-
-No wire, no server wiring, no rendering, no sound, no debris of ice, no snow weather source (`snowing` is the caller's). Later: parallel build per body (the build is single-threaded; Morava is most of it).
+- Mesh with `IceMesher.Surface` (the replica reports changed tile positions from `IceReplica.Drain`; `IceWorldNode._Process` marks the colliders from them: hook the render there). Growth is cell by cell and solid at once; a look may fade a cell in.
+- `WaterClient` (swim ripples), `CorpsesClient` and `FlightClient` still use `Water.BodyAt`: on intact ice they would show wading or floating.
+- Frostbite sits on the bed of A-0007 and is taken only while it snows, through a hole in the ice: the hole is a removed cell (`sheet.Intact` false).

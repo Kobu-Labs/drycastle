@@ -55,7 +55,7 @@ public sealed partial class DriveProbe : CharacterBody3D, IDriveWorld
     readonly PhysicsRayQueryParameters3D _groundRay = new() { CollisionMask = WorldMask };
     static readonly Variant HitPosition = "position";
 
-    public float WaterY(float x, float z) => _water.BodyAt(x, z)?.SurfaceY ?? float.NegativeInfinity;
+    public float WaterY(float x, float z) => _water.OpenBodyAt(x, z)?.SurfaceY ?? float.NegativeInfinity;   // intact ice is ground
 
     public DriveMove Move(NVec3 from, float yaw, float pitch, float roll, NVec3 motion)
     {

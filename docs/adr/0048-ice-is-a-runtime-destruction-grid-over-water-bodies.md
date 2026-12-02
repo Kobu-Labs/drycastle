@@ -1,6 +1,6 @@
 # Ice is a runtime destruction grid over water bodies
 
-Decided for #511 (Ice sheet core), 2026-12-02, the first slice of the Frostbite plan: when it snows, ice forms on every water body, it breaks like a house, and the Frostbite on the bed of body A-0007 can be taken only through a hole in it. Contract: docs/ice.md. Slices after this one: the server and wire (#512), the client's look (#513).
+Decided for #511 (Ice sheet core), 2026-12-02, amended by #512 (server and wire) the same day, the first slice of the Frostbite plan: when it snows, ice forms on every water body, it breaks like a house, and the Frostbite on the bed of body A-0007 can be taken only through a hole in it. Contract: docs/ice.md. Slices after this one: the server and wire (#512), the client's look (#513).
 
 **1. Built at load, never stored.** The ice is computed from `water.json` (the outline, the surface, the depth grid) by one deterministic function, so the server and every client get the same cells with no map format change, no file and no pipeline step. A new map or a changed water body is a new ice by existing.
 
@@ -8,15 +8,17 @@ Decided for #511 (Ice sheet core), 2026-12-02, the first slice of the Frostbite 
 
 **3. The slab straddles the waterline.** One cell, from 0.15 m below the surface to 0.10 m above, so no horizontal face is near the water (a coplanar face flickers against the water plane). A cell exists only where the depth is at least 0.25 m at its centre and the centre is inside the outline, so the ice stops before the bank and never rests near the bed. Where bodies overlap, the cell belongs to the body `Water.BodyAt` picks: an intact ice cell is exactly where that body's water was.
 
-**4. The ice is ground where it stands.** `Water.Sample` takes the sheet (optional): feet inside the slab on an intact cell are dry (depth 0), so the shared movement step of the server and the client's prediction agree; a removed cell, and feet below the slab, are water as before. A null sheet is the old answer.
+**4. The ice is ground where it stands.** `Water.Sample` takes the sheet (optional): feet over an intact cell, below the surface, are dry (depth 0) and the shared movement step (the server's and the client's prediction) sets them on the slab (`IceLift`); a removed cell is water as before. `Water.OpenBodyAt` is `BodyAt` where the ice is not intact, so an amphibious craft drives on ice and floats in a hole.
 
-**5. The thaw is a pure function, not a stream.** Each tile picks K seed cells from a u32; every removed cell is a seed too; a cell melts at its flood-fill distance to the nearest seed times a step plus hash noise, in 0.1 s integer ticks, never after a maximum. The server sends the start (seed, time); every peer removes a cell when its time passes. Holes are seeds because a thaw starts from broken ice; so a joiner needs the removed set as it was when the thaw started. Snow returning mid-thaw restores every cell at once.
+**5. Freeze and thaw are pure functions, not streams.** A plan is made from (the cells at the phase event, a u32 seed, the `ice` config) by a breadth-first flood fill over cells in 0.1 s integer ticks. The thaw melts a cell at its distance to the nearest hole or seed cell times a step plus hash noise. The freeze is its mirror: sources are the shore, K seed cells per tile and the ice still standing, a cell grows at its distance times a step plus noise, **solid and walkable the moment it grows** (the ice is made from the same cells as the buildings, so there is no fade in the rules). A switch of the weather mid-phase plans the next phase from the state it has. The server announces each phase with its seed and then each plan tick (10 a second); a carve op is applied on the state of the ticks said before it, so every peer's cells and hashes equal the server's; a client holds the events behind its own plan while a worker makes it. A joiner gets the plan's start state, the seed, and the stream since (or, Frozen, the current runs). Plans and the sheet are built on worker threads, never on the main thread.
 
-**6. A state machine, `Ice.Phase`.** Open (no ice: every cell removed) -> Freezing -> Frozen -> Thawing -> Open, and Thawing -> Freezing. Freezing is 60 s of look only (a client fade); the cells are whole at the start.
+**6. A state machine, `Ice.Phase`.** Open (no ice: every cell removed) -> Freezing -> Frozen -> Thawing -> Open, Freezing -> Thawing and Thawing -> Freezing.
 
 Consequences:
 
 - The sheet is a few million cells in memory on every peer (2.9 M in 188 tiles on the village: 14 MB of cells and bitmasks, and a running thaw plan about 32 MB more); building it costs about 0.6 s in Release at load, a thaw plan about 0.3 s.
 - A body fully covered by a higher one (A-0006 under GP-0023) has no ice; its water is not read by anything either.
 - Water edges move with the map: a new depth grid changes the cells, so a map version change changes the ice (it must not be cached across maps).
-- No debris, no sound, no repair within a freeze: a hole stays until the thaw, a new freeze makes it whole.
+- No debris, no sound. A hole stays until the thaw, or until the freeze reaches it: a freeze grows every open cell back, holes included, from the shore, the seeds and what still stands.
+- The ice is carved by blasts (every path that carves houses), by a bullet's end (a small op, `ice.bullet_radius_m`) and by the box of a heavy vehicle (`vehicles.json` `breaks_ice`); the ice has a server collider and a client collider, built on a worker, a chunk at a time, at most once a second per tile.
+- The ice rides the house carve wire (242, 243, 249) at grid indexes after the houses', and three events: 36 phase, 37 tick, 38 a joiner's start state (protocol 93).

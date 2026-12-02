@@ -122,6 +122,7 @@ public static class ChatCommands
         new("houses", "TEST: make every hollow house whole again, for everyone", new[] { new ChatArg("action", ChatArgKind.Choice) }),
         new("fences", "TEST: make every broken fence whole again, for everyone", new[] { new ChatArg("action", ChatArgKind.Choice) }),
         new("weather", "Show the weather, or force a thunderstorm (Thundernite can be taken in one), snow or clear skies, for everyone", new[] { new ChatArg("weather", ChatArgKind.Choice, false) }),
+        new("ice", "TEST: freeze or thaw the ice on the water now, for everyone, until the weather changes (snow freezes it, any other weather thaws it). No argument shows the ice's phase", new[] { new ChatArg("action", ChatArgKind.Choice, false) }),
         new("soccer", "TEST: the soccer match. here: a match on a test pitch laid out across your view (for a map without a pitch); end: the match is over now; state: its phase and score", new[] { new ChatArg("action", ChatArgKind.Choice, false) }),
         new("rubble", "What the pieces of a fallen house part do for the rest of the round: fade (sink away) or stay (piles until the round ends). No argument shows it", new[] { new ChatArg("mode", ChatArgKind.Choice, false) }),
     };
@@ -169,6 +170,7 @@ public static class ChatCommands
             ChatArgKind.Choice when cmd.Name == "houses" => new[] { ("restore", "every hollow house whole, as at the round's start") },
             ChatArgKind.Choice when cmd.Name == "fences" => new[] { ("restore", "every fence whole, as at the round's start") },
             ChatArgKind.Choice when cmd.Name == "weather" => new[] { ("storm", "a thunderstorm now: it darkens the sky, lightning strikes, and it lasts a normal storm's time"), ("snow", "snow now: a light overcast sky and falling snow, and it lasts a normal snowfall's time"), ("clear", "clear skies now, the next weather after its normal wait") },
+            ChatArgKind.Choice when cmd.Name == "ice" => new[] { ("freeze", "the ice grows over the water from the shores, from seeds and from what still stands, until it is whole"), ("thaw", "the ice melts away, a patch at a time") },
             ChatArgKind.Choice when cmd.Name == "soccer" => new[] { ("here", "a test match on a pitch across your view, its near touchline a few metres ahead"), ("end", "the match is over now"), ("state", "the phase, the score and the clock") },
             ChatArgKind.Choice when cmd.Name == "rubble" => new[] { ("fade", "the pieces sink away after a while"), ("stay", "the pieces stay as piles for the round") },
             ChatArgKind.Choice when cmd.Name == "church" => new[] { ("open", "swing the doors open"), ("close", "shut the doors (nobody is crushed: a body in the doorway is moved to the nearer side)") },

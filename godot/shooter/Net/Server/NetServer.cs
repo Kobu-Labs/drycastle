@@ -1,5 +1,6 @@
 using Godot;
 using Drycastle.Shooter.Characters;
+using Drycastle.Shooter.Ice;
 using Drycastle.Shooter.Net.Server.BotRoster;
 using Drycastle.Shooter.Net.Server.BigfootEvent;
 using Drycastle.Shooter.Net.Server.BusGarage;
@@ -105,7 +106,7 @@ public partial class NetServer : Node
     BotServer _bots = null!; AdminSpawner _spawner = null!; SandboxServer _sandbox = null!; TeamServer _teams = null!; ChatServer _chat = null!; ProfileServer _profiles = null!;
     ItemsServer _gear = null!; HuntLogServer _hunts = null!; StatusServer _status = null!; CompanionServer _companions = null!; PlantationServer _plantation = null!;
     // the village and its animals
-    SceneryServer _scenery = null!; MineralsServer _minerals = null!; WeatherServer _weather = null!; RozhlasServer _rozhlas = null!; GarageServer _garage = null!; HouseDoorServer _houses = null!; HouseDestructionServer _houseDestruction = null!; FenceDestructionServer _fences = null!; WorldBlasts _blasts = null!; IntelServer _intel = null!; CrateServer _crates = null!;
+    SceneryServer _scenery = null!; MineralsServer _minerals = null!; WeatherServer _weather = null!; RozhlasServer _rozhlas = null!; GarageServer _garage = null!; HouseDoorServer _houses = null!; HouseDestructionServer _houseDestruction = null!; IceServer _ice = null!; FenceDestructionServer _fences = null!; WorldBlasts _blasts = null!; IntelServer _intel = null!; CrateServer _crates = null!;
     SentryWorld _sentries = null!; PetServer _pets = null!; WildlifeServer _wildlife = null!; ChurchServer _church = null!; CitizenServer _citizens = null!;
     MassServer _mass = null!; PounceServer _pounce = null!; DemonServer _demon = null!;
     // events and killstreaks
@@ -211,7 +212,10 @@ public partial class NetServer : Node
         _houseDestruction = new HouseDestructionServer(_ctx, Config.HouseDestruction, Config.ArenaMode, Config.MapDir, Config.Map, () => _shot.Query);
         _fences = new FenceDestructionServer(_ctx, Config.FenceDestruction, Config.ArenaMode, Config.MapDir, Config.Map);
         _scenery.Fences = _fences; // every round's path
-        _blasts = new WorldBlasts(_glass, _houseDestruction, _fences); // every blast's panes, houses and thin fences
+        _ice = new IceServer(_ctx, Config.HouseDestruction, Config.Water, _houseDestruction.GridCount, Config.ArenaMode, () => _weather.Snow, () => _fleet.Cars, Config.Map?.Root, (uint)_rng.Next()); // the sheet is built on a worker from here
+        _scenery.Ice = _ice; // a bullet that ends on the ice
+        _houseDestruction.IceCarve = (at, r) => _ice.CarveNow(at, r);
+        _blasts = new WorldBlasts(_glass, _houseDestruction, _fences, _ice); // every blast's panes, houses, ice and thin fences
         _houseDestruction.Changed = house => { _glass.HouseChanged(house); _houses.HouseChanged(house); }; // a pane whose frame a carve took shatters, a door is blown out
         _houseDestruction.Restored = _houses.RehangAll;
         _shot = new ShotWorld(_ctx, _fleet, _rewind, _sitters, _pounce, _targets, _glass, Config.World, _diag.Perf.Ticks != null);
@@ -303,6 +307,7 @@ public partial class NetServer : Node
             _scud.RoundReset, // the launchers start over; a Scud truck, which never returns, is retired
             _status.RoundStart, _plantation.RoundStart, _lockOn.RoundReset,
             _houseDestruction.RoundStart, // every hollow house whole again, the rubble mode back to house_destruction.json's
+            _ice.RoundStart, // the ice melted, back to the weather's
             _fences.RoundStart, // every thin fence whole again
             rounds.Started);
         var life = new LifeEvents(_ctx, _smoke, _progress, _bots, Config.Items, _gear, _status, _rozhlas, _streaks, _deathPush, _remains, _seats, Config.WeaponsSmoke, Config.RpgSmoke, _harvester.OnKill, _diag.Loss.Kill, _diag.Loss.Death);
@@ -405,6 +410,7 @@ public partial class NetServer : Node
             _garage.SendOnJoin, // and the garage doors, when they are open
             _houses.SendOnJoin, // and the houses' open doors
             _houseDestruction.SendOnJoin, // the house destruction settings and every carved house's removed cells
+            _ice.SendOnJoin, // the ice sheet, when it is not open: the plan's start state and the stream since (on a worker)
             _fences.SendOnJoin, // the broken pieces of the thin fences
             _harvester.SendOnJoin, // the harvester's job and the bales that burn
             _soccer.SendOnJoin, // the soccer scoreboard, when a match is on
@@ -531,6 +537,7 @@ public partial class NetServer : Node
         audit?.Lap(7);
         _rozhlas.Tick(dt); // the village loudspeaker: the schedule and the hijack clock
         _weather.Tick(dt); // the weather: the storm's clock and its lightning
+        _ice.Tick(dt); // the ice sheet follows it: the freeze and thaw clock, the joiners' catch-up
         audit?.Lap(8);
         Prof.End(Prof.S.Events, pt);
         _diag.Lap(Ph.Match);
@@ -589,6 +596,7 @@ public partial class NetServer : Node
         _gunships.FlushFx(); // the gunship rounds of this tick, coalesced (#159)
         _glass.Flush();     // the glass panes that changed this tick (ADR 0007)
         _houseDestruction.Flush(); // the server colliders of the houses carved this tick, each once
+        _ice.Flush(); // the bullets' and the heavy vehicles' carves of this tick, each once
         _fences.Flush(); // the thin fence pieces that broke this tick go out, and the server colliders follow, each once
         _scenery.Tick(dt); // the pole lamps and road sign plates: clocks of the broken ones and the changes of this tick (ADR 0037, 0039)
         _status.Flush(); // statuses and burning that changed this tick
@@ -654,7 +662,7 @@ public partial class NetServer : Node
         else if (m is EventMsg { Kind: (byte)EventKind.SquadAssign } sq && c.Joined) _teams.OnSquadAssign(c, sq.Payload);
         else if (m is EventMsg { Kind: (byte)EventKind.HuntsRequest or (byte)EventKind.RecordsRequest or (byte)EventKind.PlayerLogRequest } hq && c.Joined) _hunts.OnRequest(c, hq);
         else if (m is EventMsg { Kind: (byte)EventKind.ChatSend } cs) _chat.OnSend(c, cs.Payload);
-        else if (m is EventMsg { Kind: (byte)EventKind.HouseResync } hr && c.Joined) _houseDestruction.OnResync(c, hr.Payload);
+        else if (m is EventMsg { Kind: (byte)EventKind.HouseResync } hr && c.Joined) { _houseDestruction.OnResync(c, hr.Payload); _ice.OnResync(c, hr.Payload); }
         else if (m is EventMsg { Kind: (byte)EventKind.ClientReport } cr) { if (c.Joined) _diag.Metrics.OnClientReport(c, cr.Payload); }
         else if (c.Joined) _profiles.OnMessage(c, m);
     }
@@ -663,6 +671,6 @@ public partial class NetServer : Node
     void RegisterChatCommands()
     {
         var admin = new AdminCommands(_ctx, () => Config.Clock, clock => Config.Clock = clock, () => _shot.Query, Config.Weapons, _rocketIds, _rozhlas, _intel, _demon, (kind, c) => _eventServer.Start(kind, c), (c, action) => _eventServer.Current(c, action));
-        ChatCommandTable.Register(_chat, admin, _bots, _spawner, _wildlife, _sandbox, _gear, _companions, _citizens, _church, _rozhlas, _status, _scud, _teams, _houseDestruction, _fences, _weather, _soccer);
+        ChatCommandTable.Register(_chat, admin, _bots, _spawner, _wildlife, _sandbox, _gear, _companions, _citizens, _church, _rozhlas, _status, _scud, _teams, _houseDestruction, _fences, _weather, _soccer, _ice);
     }
 }

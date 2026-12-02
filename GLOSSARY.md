@@ -293,8 +293,12 @@ A lake, pond or river area from the map pipeline (`water.json`), with a surface 
 _Avoid_: pond (alone), lake (alone), pool
 
 **Ice sheet**:
-The ice of every water body, built at run time (never stored in the map) from the body's outline and depth grid: a layer of 0.25 m cells from 0.15 m below the water surface to 0.10 m above it, only where the water is at least 0.25 m deep, cut into fixed 64 m tiles. It is the voxel grid of house destruction (blasts carve it, no support pass), and where a cell is whole the ground there is the ice's top and not water. It forms while it snows (Open, Freezing, Frozen) and goes by Thaw. docs/ice.md, ADR 0048.
+The ice of every water body, built at run time (never stored in the map) from the body's outline and depth grid: a layer of 0.25 m cells from 0.15 m below the water surface to 0.10 m above it, only where the water is at least 0.25 m deep, cut into fixed 64 m tiles. It is the voxel grid of house destruction (blasts carve it, no support pass), and where a cell is whole the ground there is the ice's top and not water. It forms while it snows (Open, Freezing, Frozen) and goes by Thaw. Blasts, bullets and heavy vehicles (`breaks_ice`) carve it; every cell is solid and walkable the moment it grows. docs/ice.md, ADR 0048.
 _Avoid_: frozen water (the water body itself does not change), ice layer
+
+**Freeze**:
+The ice sheet growing when it snows, in 60 to 90 s: a flood fill from the shore, from a few seed cells per tile and from ice still standing, a cell growing at its distance to the nearest source times a step plus a little noise, each cell solid and walkable the moment it grows. The mirror of the Thaw: a plan from a seed and the cells at its start, so only its start and its ticks are sent. The snow stopping mid-freeze starts a Thaw from the state it has.
+_Avoid_: fade-in, build-up
 
 **Thaw**:
 The ice sheet melting when the snow stops, over 3 to 5 minutes, as a pure function of a seed and the holes at its start: a cell melts at its distance to the nearest seed cell or hole, times a step, plus a little noise. Every peer computes the same order, so only its start is sent. Snow coming back mid-thaw makes the ice whole again.

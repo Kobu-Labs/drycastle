@@ -593,6 +593,7 @@ public partial class Shooter : Node3D
         tPost = global::Drycastle.MapLoader.Core.LoadTimers.Lap("post.props_doors", tPost);
         if (!_map.CollisionOnly && Buildings.Destruction.HouseWorldNode.Create(_map, _data?.HouseDestruction ?? Drycastle.ShooterCore.Buildings.Destruction.DestructionConfig.Default) is { } houseWorld) AddChild(houseWorld); // destructible hollow houses (house_voxels.bin), client side
         yield return 0.96f;
+        if (!_map.CollisionOnly && Drycastle.Shooter.Ice.IceWorldNode.Create(_water, Buildings.Destruction.HouseWorldNode.Current?.GridCount ?? 0, _data?.HouseDestruction ?? Drycastle.ShooterCore.Buildings.Destruction.DestructionConfig.Default, _map.Root) is { } iceWorld) AddChild(iceWorld); // the ice sheet (docs/ice.md): built on a worker, collision only (#512)
         tPost = global::Drycastle.MapLoader.Core.LoadTimers.Lap("post.house_world", tPost);
         if (!_map.CollisionOnly && Drycastle.Shooter.Fences.FenceWorldNode.Create(_map, _data?.FenceDestruction ?? Drycastle.ShooterCore.Fences.FenceDestructionConfig.Default) is { } fenceWorld) AddChild(fenceWorld); // destructible thin fences (fences.json), client side: colliders always, pieces and falling bodies when drawn
         if (MechanicGarage.Create(_map, Path.GetFullPath(dir), !_map.CollisionOnly) is { } mechanicGarage) AddChild(mechanicGarage); // the mechanic's garage (#320): solid on the server too, its plate a glass pane

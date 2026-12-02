@@ -498,6 +498,8 @@ public class VehicleDef
     public float WaterAcceleration { get; set; } = 1.5f;
     /// <summary>Whether a driver running someone over hurts them. Land types, and an amphibious only on land.</summary>
     public bool RunOver { get; set; } = true;
+    /// <summary>A heavy vehicle: each tick the ice cells under its box break and it drops in (docs/ice.md). Light ones (car, Humvee, golf, motorcycle, quad, the amphibious) drive on the ice.</summary>
+    public bool BreaksIce { get; set; }
     /// <summary>Whether a wall impact hurts the vehicle.</summary>
     public bool CrashDamage { get; set; } = true;
     /// <summary>True for a type that can float (the amphibious transport): its origin rides the water surface when it is over a water body.</summary>

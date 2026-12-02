@@ -169,6 +169,19 @@ public sealed class Water
 
     public Water(IReadOnlyList<WaterBody> bodies) => _bodies = bodies.ToArray();
 
+    /// <summary>The map's ice sheet (docs/ice.md): empty until the owner's worker has built it. Whoever has the water can ask whether a point is open water or ice.</summary>
+    public IceHandle Ice { get; } = new();
+
+    /// <summary>
+    /// <see cref="BodyAt"/> for what floats or swims: null where the body's ice is intact (that is ground: boats and amphibious craft drive on it, as the ice's collider holds
+    /// them).
+    /// </summary>
+    public WaterBody? OpenBodyAt(float x, float z)
+    {
+        var b = BodyAt(x, z);
+        return b is not null && Ice.Sheet is { } s && s.Intact(b, x, z) ? null : b;
+    }
+
     /// <summary>The body with the highest surface containing (x, z), or null when the point is dry.</summary>
     public WaterBody? BodyAt(float x, float z)
     {
@@ -220,15 +233,22 @@ public sealed class Water
     public void Sample(ref MoveState s) => Sample(ref s, null);
 
     /// <summary>
-    /// <see cref="Sample(ref MoveState)"/> over ice (docs/ice.md): feet within the slab, on an intact ice cell of the body, are on dry ground (depth 0, no
-    /// water surface), as the ice's collider will hold them. Feet under the slab are still in the water, and a removed cell is water as before. A null
-    /// <paramref name="ice"/> is the plain sample. The server and the client prediction must pass the same sheet in the same state.
+    /// <see cref="Sample(ref MoveState)"/> over ice (docs/ice.md): feet below the body's surface, in a column whose ice cell is intact, are on dry ground (depth 0, no
+    /// water surface), as the ice's collider holds them, whatever their height: swimming is at the surface only, so the only one under the slab is somebody the ice
+    /// has just grown over, and <see cref="MoveState.IceLift"/> says how far up the top of the slab is (the caller sets them on it). A removed cell is water as before.
+    /// A null <paramref name="ice"/> is the plain sample. The server and the client prediction must pass the same sheet in the same state.
     /// </summary>
     public void Sample(ref MoveState s, IceSheet? ice)
     {
         var feet = s.Position;
         var b = BodyAt(feet.X, feet.Z);
-        if (b is not null && ice is not null && feet.Y < b.SurfaceY && feet.Y >= IceSheet.BottomY(b) && ice.Intact(b, feet.X, feet.Z)) b = null;
+        s.IceLift = 0f;
+        if (b is not null && ice is not null && feet.Y < b.SurfaceY && ice.Intact(b, feet.X, feet.Z))
+        {
+            var lift = IceSheet.TopY(b) - feet.Y;
+            if (lift > IceConsts.LiftMinM) s.IceLift = lift;
+            b = null;
+        }
         if (b is null || feet.Y >= b.SurfaceY)
         {
             s.WaterDepth = 0f;

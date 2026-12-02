@@ -26,6 +26,9 @@ public partial class HouseWorldNode : Node3D
     const string FenceGridPrefix = "fence_";
     const float FenceEdgeCells = 2f;
     public static HouseWorldNode? Current { get; private set; }
+
+    /// <summary>The number of house grid indexes (the highest plus one): the wire index the ice sheet's tiles start at.</summary>
+    public int GridCount => _houses.Length;
     const double ResyncRetrySeconds = 5;
     /// <summary>A house still unlike the server's after this long of asking with the server's house unchanged (its map data differs: a full 243 never matches) is frozen as it is until the round resets.</summary>
     const double ResyncGiveUpSeconds = 20;

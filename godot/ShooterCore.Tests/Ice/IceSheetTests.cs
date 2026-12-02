@@ -254,8 +254,13 @@ public class IceSheetTests(ITestOutputHelper output)
         Assert.Equal(0f, dry.WaterDepth);
         Assert.True(float.IsNaN(dry.WaterSurfaceY));
         Assert.Equal(float.MaxValue, dry.ShoreDistance);
-        // under the slab (a swimmer below it): water
-        Assert.True(At(9.7f, sheet).WaterDepth > 1f);
+        // under the slab (a swimmer the freeze has grown over): ground too, and the top of the slab is how far up they are set
+        var under = At(9.7f, sheet);
+        Assert.Equal(0f, under.WaterDepth);
+        Assert.Equal(top - 9.7f, under.IceLift, 3);
+        Assert.Equal(top - 8.7f, At(8.7f, sheet).IceLift, 3);
+        Assert.Equal(0f, At(10.1f, sheet).IceLift);       // already on it: nothing to lift
+        Assert.Equal(0f, At(9.7f, null).IceLift);         // no sheet, no ice
         // above the surface: dry, as without ice
         Assert.Equal(0f, At(10.1f, sheet).WaterDepth);
         Assert.Equal(0f, At(10.1f, null).WaterDepth);
@@ -278,7 +283,7 @@ public class IceSheetTests(ITestOutputHelper output)
     {
         Assert.Equal(13, Cfg.Resist(CellMaterial.Ice));      // 0.8 in 1/16 units
         Assert.Equal(0, Cfg.Weight(CellMaterial.Ice));
-        Assert.Equal(60f, Cfg.Ice.FreezeFadeS);
+        Assert.Equal(90f, Cfg.Ice.FreezeMaxS);
         var old = DestructionConfig.Parse("""{ "version": 1, "materials": { "foundation": {"resist":0}, "floor": {}, "wall": {}, "partition": {}, "ceiling": {}, "roof": {}, "brick": {}, "stone": {}, "concrete": {} } }""");
         Assert.Equal(13, old.Resist(CellMaterial.Ice));
         var shipped = DestructionConfig.Load(Path.Combine(AppContext.BaseDirectory, "data", "house_destruction.json"));
