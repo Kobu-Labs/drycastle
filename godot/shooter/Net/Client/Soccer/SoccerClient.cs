@@ -12,7 +12,7 @@ namespace Drycastle.Shooter.Net.Client.Soccer;
 /// <summary>
 /// The Soccer event on the client (#509): the Footballers (world entities of <see cref="FootballerRules.TypeId"/>, each a <see cref="FootballerView"/> in its team's kit,
 /// the body from holy_mass.json by the look number in the state's owner field) and the ball (<see cref="SoccerBallRules.TypeId"/>, a <see cref="SoccerBallView"/>),
-/// the <see cref="Scoreboard"/> beside the pitch (<see cref="EventKind.SoccerState"/>: its score, phase and clock, run on locally between messages) and the sounds
+/// the <see cref="Scoreboard"/> beside the pitch (<see cref="EventKind.SoccerState"/>: its score and clock, run on locally between messages) and the sounds
 /// (<see cref="EventKind.SoccerFx"/>: kicks, whistles, the cheer of a goal). The server owns the match; the client only draws and sounds it.
 /// </summary>
 public sealed class SoccerClient
@@ -20,6 +20,11 @@ public sealed class SoccerClient
     readonly ClientContext _ctx;
     readonly HolyMassFile _data;
     readonly SoccerKits _kits;
+    readonly float _matchSeconds;
+    /// <summary>Footballers announced and not yet drawn: their bodies are built a few a frame, not all twelve in the frame the match starts.</summary>
+    readonly Queue<ushort> _pending = new();
+    /// <summary>Microseconds of one frame the bodies may take (one at least is always built).</summary>
+    const ulong SpawnBudgetUs = 3000;
     readonly Dictionary<ushort, FootballerView> _footballers = new();
     readonly Dictionary<ushort, SoccerBallView> _balls = new();
     Scoreboard? _board;
@@ -27,11 +32,12 @@ public sealed class SoccerClient
     double _lastAt;
 
     /// <summary>Registers the two entity types and follows their entities.</summary>
-    public SoccerClient(ClientContext ctx, HolyMassFile data, SoccerKits kits)
+    public SoccerClient(ClientContext ctx, HolyMassFile data, SoccerKits kits, float matchSeconds)
     {
         _ctx = ctx;
         _data = data;
         _kits = kits;
+        _matchSeconds = matchSeconds;
         FootballerRules.Register(WorldEntityRegistry.Shared);
         SoccerBallRules.Register(WorldEntityRegistry.Shared);
         ctx.WorldEntities.Spawned += OnSpawned;
@@ -42,6 +48,7 @@ public sealed class SoccerClient
     public void Reset()
     {
         _footballers.Clear();
+        _pending.Clear();
         _balls.Clear();
         _board = null;
         _last = SoccerBoard.Off;
@@ -49,12 +56,24 @@ public sealed class SoccerClient
 
     void OnSpawned(WorldReplica.Entity e)
     {
-        if (e.Type == FootballerRules.TypeId) SpawnFootballer(e);
+        if (e.Type == FootballerRules.TypeId) _pending.Enqueue(e.Id);
         else if (e.Type == SoccerBallRules.TypeId)
         {
             var ball = new SoccerBallView { Name = $"SoccerBall{e.Id}" };
             _ctx.Owned.AddChild(ball);
             _balls[e.Id] = ball;
+        }
+    }
+
+    /// <summary>Builds the bodies of the Footballers that spawned, until a frame's budget is used (the first match used to build twelve in one frame).</summary>
+    void SpawnPending()
+    {
+        if (_pending.Count == 0) return;
+        var t0 = Time.GetTicksUsec();
+        while (_pending.TryDequeue(out var id))
+        {
+            if (_ctx.WorldEntities.Entities.TryGetValue(id, out var e) && !_footballers.ContainsKey(id)) SpawnFootballer(e);
+            if (Time.GetTicksUsec() - t0 >= SpawnBudgetUs) break;
         }
     }
 
@@ -103,7 +122,7 @@ public sealed class SoccerClient
         if (moved && DisplayServer.GetName() != "headless")
         {
             if (_board != null && GodotObject.IsInstanceValid(_board)) _board.QueueFree();
-            _board = new Scoreboard(b.Pitch, _kits);
+            _board = new Scoreboard(b.Pitch, GroundAt, _matchSeconds);
             _ctx.Owned.AddChild(_board);
         }
         _last = b;
@@ -112,16 +131,16 @@ public sealed class SoccerClient
     }
 
     /// <summary>The seconds left now: the server's clock runs in every phase but full time, so the client runs it on from the message.</summary>
-    int SecondsLeft()
-    {
-        var left = _last.Phase == SoccerPhase.FullTime ? _last.ClockLeft : _last.ClockLeft - (float)(_ctx.Now - _lastAt);
-        return Mathf.CeilToInt(Mathf.Max(0f, left));
-    }
+    float ClockLeft() =>
+        Mathf.Max(0f, _last.Phase == SoccerPhase.FullTime ? _last.ClockLeft : _last.ClockLeft - (float)(_ctx.Now - _lastAt));
 
     void ShowBoard()
     {
-        if (_board != null && GodotObject.IsInstanceValid(_board)) _board.Show(_last.Home, _last.Away, SecondsLeft(), _last.Phase);
+        if (_board != null && GodotObject.IsInstanceValid(_board)) _board.Show(_last.Home, _last.Away, ClockLeft());
     }
+
+    /// <summary>The terrain's height at a world x, z (NaN where the map has none).</summary>
+    float GroundAt(float x, float z) => _ctx.Map?.GroundHeight(x, z) ?? float.NaN;
 
     // ---- sounds ----
 
@@ -144,6 +163,7 @@ public sealed class SoccerClient
     /// <summary>Places the Footballers and the ball (interpolated, a little in the past like every remote body), shows what the Footballers do, and keeps the board's clock.</summary>
     public void Render()
     {
+        SpawnPending();
         if (_board != null) ShowBoard();
         if (_ctx.LastTick == 0 || _footballers.Count == 0 && _balls.Count == 0) return;
         var rt = _ctx.RenderTick;

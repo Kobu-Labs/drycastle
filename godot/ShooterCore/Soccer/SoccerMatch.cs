@@ -76,7 +76,15 @@ public sealed class SoccerMatch
         }
         ClockLeft = cfg.MatchSeconds;
         BeginKickOff(SoccerTeam.Home);
-        foreach (var f in _all) f.Position = KickOffSpot(f);
+        foreach (var f in _all) f.Position = cfg.WalkOnM > 0 ? WalkOnSpot(f) : KickOffSpot(f);
+    }
+
+    /// <summary>Where a Footballer starts when the teams run on: in line along the +y touchline (the stand side), outside it, level with its spot in the formation.</summary>
+    Vector2 WalkOnSpot(Footballer f)
+    {
+        var s = SoccerTeams.Attack(f.Team);
+        var spot = f.Home * s;
+        return new Vector2(Math.Clamp(spot.X + spot.Y * 0.3f, -Pitch.HalfLength + 1, Pitch.HalfLength - 1), Pitch.HalfWidth + _cfg.WalkOnM);
     }
 
     public SoccerConfig Config => _cfg;

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.Json;
 using Godot;
 using Drycastle.Shooter.Weapons;
@@ -15,8 +16,30 @@ public static class SyntyLib
     static readonly Dictionary<string, StandardMaterial3D?> Atlases = new();
     static readonly Dictionary<string, Animation?> Clips = new();
     static HashSet<string>? _loops;
+    /// <summary>Atlases being decoded ahead on a worker (<see cref="Prefetch"/>), by path under synty/; <see cref="Atlas"/> takes each once.</summary>
+    static readonly ConcurrentDictionary<string, Task<Image?>> AtlasAhead = new();
 
     static string Dir => Path.Combine(GamePaths.PrivateAssets(), "synty");
+
+    public static string ModelPath(string model) => Path.Combine(Dir, "glb", model + ".glb");
+    public static string ClipPath(string name) => Path.Combine(Dir, "anim", "baked", name + ".glb");
+
+    /// <summary>
+    /// Starts parsing these models and clips (glTF, on the map loader's worker) and decoding these atlases (on a task of their own), so the first <see cref="Instance"/> and
+    /// <see cref="Clip"/> that need them find them ready and the main thread only builds the nodes and uploads the texture. Main thread; a no-op without a display.
+    /// </summary>
+    public static void Prefetch(IEnumerable<string> models, IEnumerable<string> clips, IEnumerable<string> atlases)
+    {
+        if (!ShotFx.Enabled) return;
+        Drycastle.MapLoader.MapLoader.PrefetchGltf(models.Select(ModelPath).Concat(clips.Select(ClipPath)));
+        foreach (var rel in atlases.Distinct()) AtlasAhead.GetOrAdd(rel, r => Task.Run(() => DecodeAtlas(r)));
+    }
+
+    /// <summary>The atlas's texture now (a prefetched one is only uploaded).</summary>
+    public static void WarmAtlas(string atlas)
+    {
+        if (ShotFx.Enabled) Atlas(atlas);
+    }
 
     /// <summary>A copy of <c>glb/{model}.glb</c> wearing the texture <paramref name="atlas"/> (a path under synty/), with no collision of its own (a look only).</summary>
     public static Node3D? Instance(string model, string atlas)
@@ -44,7 +67,7 @@ public static class SyntyLib
     public static Animation? Clip(string name)
     {
         if (Clips.TryGetValue(name, out var a)) return a;
-        var path = Path.Combine(Dir, "anim", "baked", name + ".glb");
+        var path = ClipPath(name);
         if (Scene(path) is not { } scene) return Clips[name] = null;
         var player = scene.FindChildren("*", "AnimationPlayer", true, false).OfType<AnimationPlayer>().FirstOrDefault();
         a = player?.GetAnimationList().Select(n => player.GetAnimation(n)).FirstOrDefault()?.Duplicate() as Animation;
@@ -69,6 +92,7 @@ public static class SyntyLib
 
     static Node3D? Scene(string path)
     {
+        if (Drycastle.MapLoader.MapLoader.TryTakeGltf(path, out var ahead) && ahead != null) return ahead; // parsed on the worker already
         if (!File.Exists(path)) { GD.PrintErr($"synty file not found: {path}"); return null; }
         var doc = new GltfDocument();
         var state = new GltfState();
@@ -78,7 +102,7 @@ public static class SyntyLib
 
     static Node3D? Load(string model)
     {
-        if (Scene(Path.Combine(Dir, "glb", model + ".glb")) is not { } root) return null;
+        if (Scene(ModelPath(model)) is not { } root) return null;
         foreach (var imp in root.FindChildren("*", "ImporterMeshInstance3D", true, false).OfType<ImporterMeshInstance3D>())
         {
             // a scene generated at runtime may keep importer nodes: make them drawable
@@ -92,11 +116,19 @@ public static class SyntyLib
     static StandardMaterial3D? Atlas(string rel)
     {
         if (Atlases.TryGetValue(rel, out var m)) return m;
+        var img = AtlasAhead.TryRemove(rel, out var ahead) ? ahead.GetAwaiter().GetResult() : DecodeAtlas(rel);
+        if (img == null) { GD.PrintErr($"synty atlas not found: {Path.Combine(Dir, rel)}"); return Atlases[rel] = null; }
+        return Atlases[rel] = new StandardMaterial3D { AlbedoTexture = ImageTexture.CreateFromImage(img), Roughness = 0.9f };
+    }
+
+    /// <summary>The atlas's image, made ready for a texture: the file read, shrunk to 1024 and mipmapped. Touches no node, so a worker may do it.</summary>
+    static Image? DecodeAtlas(string rel)
+    {
         var path = Path.Combine(Dir, rel);
         var img = File.Exists(path) ? Image.LoadFromFile(path) : null;
-        if (img == null) { GD.PrintErr($"synty atlas not found: {path}"); return Atlases[rel] = null; }
+        if (img == null) return null;
         if (img.GetWidth() > 1024) img.Resize(1024, 1024, Image.Interpolation.Bilinear); // flat colour swatches: a small texture is enough
         img.GenerateMipmaps();
-        return Atlases[rel] = new StandardMaterial3D { AlbedoTexture = ImageTexture.CreateFromImage(img), Roughness = 0.9f };
+        return img;
     }
 }

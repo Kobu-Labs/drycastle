@@ -12,6 +12,7 @@ public sealed partial class SoccerBallView : Node3D
 {
     /// <summary>The radius (metres) the match plays with (<see cref="SoccerConfig.BallRadiusM"/>).</summary>
     public const float RadiusM = 0.11f;
+    public const string ShaderPath = "res://shaders/soccer_ball.gdshader";
     /// <summary>A step longer than this in one frame is a teleport (the ball went back to the centre spot), not a roll.</summary>
     const float TeleportM = 3f;
 
@@ -24,7 +25,7 @@ public sealed partial class SoccerBallView : Node3D
     public SoccerBallView()
     {
         if (!ShotFx.Enabled) return;
-        var shader = GD.Load<Shader>("res://shaders/soccer_ball.gdshader");
+        var shader = GD.Load<Shader>(ShaderPath);
         _mesh = new MeshInstance3D
         {
             Name = "Ball",

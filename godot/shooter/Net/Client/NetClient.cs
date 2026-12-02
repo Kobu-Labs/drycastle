@@ -218,6 +218,8 @@ public partial class NetClient : Node
     public ScudFile Scud = ScudFile.Default;
     /// <summary>soccer.json's shirt colours (#509).</summary>
     public Drycastle.ShooterCore.Soccer.SoccerKits SoccerKits = new();
+    /// <summary>The length of a match (soccer.json), which the scoreboard's minute is counted against.</summary>
+    public float SoccerMatchSeconds = 300;
     AircraftClient _aircraftClient = null!;
     readonly EnemyChestPoints _markers;
     readonly WaterClient _water;
@@ -304,7 +306,7 @@ public partial class NetClient : Node
         _mass = new MassClient(Ctx, HolyMassData, _prediction.Drop);
         Ctx.View.MassSeated = () => _mass.Seated;
         _citizens = new CitizensClient(Ctx, HolyMassData, _mass);
-        _soccer = new SoccerClient(Ctx, HolyMassData, SoccerKits);
+        _soccer = new SoccerClient(Ctx, HolyMassData, SoccerKits, SoccerMatchSeconds);
         _status = new StatusClient(Ctx, Plantation);
         Ctx.Remotes.Appeared += (id, _) => _status.SyncFx(id);
         High = new HighClient(Ctx, _status, Plantation, () => Mode, () => OwnSpawned);

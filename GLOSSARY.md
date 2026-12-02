@@ -838,12 +838,17 @@ How rare a Hunt's weight is for its exact species and look: gold (the heaviest 5
 _Avoid_: quality, grade, trophy class
 
 **Soccer event**:
-A match of Footballers on the Pitch: two teams of five and a keeper, a ball, a clock and a score. A goal counts for the team attacking that goal, whoever scored it. A goal whose last touch was a player's (a shot, a vehicle) may leave Futbalitrine in the goal. There is no win; the Event ends at full time, when the winners celebrate and the losers collapse (a draw: everyone stands). If every Footballer is killed, it is cancelled silently.
+A match of Footballers on the Pitch: two teams of five and a keeper, a ball, a clock and a score. The teams run onto the Pitch from the stand side before the kickoff. Starting it plays the **Event announcement** over the megaphones like every Event (so the Rozhlas is heard). A goal counts for the team attacking that goal, whoever scored it. A goal whose last touch was a player's (a shot, a vehicle) may leave Futbalitrine in the goal. There is no win; the Event ends at full time, when the winners celebrate and the losers collapse (a draw: everyone stands). If every Footballer is killed, it is cancelled silently.
 _Avoid_: football match, soccer game, minigame
 
 **Pitch**:
 The soccer field of the Soccer event: a flat rectangle with a goal at each end.
+The side of the Pitch with the +y touchline is the stand side: the clubhouse and its stand are there, the teams run on from it, and the Scoreboard faces it.
 _Avoid_: field, playground, ihrisko
+
+**Scoreboard**:
+The board of the Soccer event: a black panel on two posts outside the Pitch's far touchline (opposite the stand), facing the stand. Home score (D, domaci) and away score (H, hostia) in red dot-matrix digits either side of a colon, the match minute in amber dots with a minute mark and "min." under them; unlit dots stay faintly visible. The match is shown as 90 minutes (0 at kickoff, 90 at full time) whatever its real length. It exists in the world only while a match is on (and the 20 s after full time); there is no HUD scoreboard for it.
+_Avoid_: results board, LED screen
 
 **Footballer**:
 A villager playing in the Soccer event: on a team, with a role (keeper, defender, midfielder, forward) and its own skill, which sets how often its passes, shots, traps and tackles go wrong. It ignores combat and dies to any hit. A Footballer's kick never scores for players. Not a Citizen of the Mass.

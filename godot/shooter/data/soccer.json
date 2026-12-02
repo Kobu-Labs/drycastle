@@ -70,6 +70,8 @@
     "keeper_save_chance": 0.5,
     "keeper_save_chance_footballer": 0.65,
     "keeper_hold_seconds": 1.5,
+    // The teams run onto the pitch from this far outside its +y touchline (the stand side) to their kickoff spots; 0 starts them on the spots.
+    "walk_on_m": 4,
     "centre_circle_m": 7,
     "kick_off_min_seconds": 2.5,
     "kick_off_max_seconds": 12,
