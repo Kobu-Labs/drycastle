@@ -42,7 +42,8 @@ public partial class PerfRoute : Node
     double _blastAcc;
     readonly Random _rng = new(7);
 
-    record struct Sample(int View, double T, double Ms, double Draws, double Prims, double Objects, double CpuMs, double GpuMs, double Nodes, double PackTiles, double PackDraws, double PackInstances, double PackTris, double PackObjects, double PackUnder);
+    record struct Sample(int View, double T, double Ms, double Draws, double Prims, double Objects, double CpuMs, double GpuMs, double Nodes, double PackTiles, double PackDraws, double PackInstances, double PackTris, double PackObjects, double PackUnder,
+        double VisDraws, double ShadowDraws, double CanvasDraws, double VisPrims, double ShadowPrims, double CanvasPrims, double VisObjects, double ShadowObjects, double CanvasObjects);
 
     readonly List<Sample> _warm = new(), _s = new();
     readonly List<Vector3> _anchors = new();
@@ -131,9 +132,14 @@ public partial class PerfRoute : Node
     {
         double M(Performance.Monitor m) => Performance.GetMonitor(m);
         var pack = Map.PackTreeDrawn; // pack tree counters (all 0 without pack trees), next to the draw calls they cost
+        // the root viewport's counters by pass (the totals count every viewport)
+        double R(RenderingServer.ViewportRenderInfoType pass, RenderingServer.ViewportRenderInfo what) => RenderingServer.ViewportGetRenderInfo(_vp, pass, what);
+        const RenderingServer.ViewportRenderInfoType V = RenderingServer.ViewportRenderInfoType.Visible, S = RenderingServer.ViewportRenderInfoType.Shadow, C = RenderingServer.ViewportRenderInfoType.Canvas;
+        const RenderingServer.ViewportRenderInfo D = RenderingServer.ViewportRenderInfo.DrawCallsInFrame, P = RenderingServer.ViewportRenderInfo.PrimitivesInFrame, O = RenderingServer.ViewportRenderInfo.ObjectsInFrame;
         return new Sample(view, Time.GetTicksMsec() / 1000.0, dt * 1000, M(Performance.Monitor.RenderTotalDrawCallsInFrame), M(Performance.Monitor.RenderTotalPrimitivesInFrame),
             M(Performance.Monitor.RenderTotalObjectsInFrame), RenderingServer.ViewportGetMeasuredRenderTimeCpu(_vp), RenderingServer.ViewportGetMeasuredRenderTimeGpu(_vp), M(Performance.Monitor.ObjectNodeCount),
-            pack.Tiles, pack.Draws, pack.Instances, pack.Triangles, pack.Objects, pack.Undergrowth);
+            pack.Tiles, pack.Draws, pack.Instances, pack.Triangles, pack.Objects, pack.Undergrowth,
+            R(V, D), R(S, D), R(C, D), R(V, P), R(S, P), R(C, P), R(V, O), R(S, O), R(C, O));
     }
 
     public override void _Process(double delta)
@@ -196,10 +202,12 @@ public partial class PerfRoute : Node
     void Finish()
     {
         Directory.CreateDirectory(OutDir);
-        var sb = new StringBuilder("view,t,frame_ms,draws,prims,objects,render_cpu_ms,render_gpu_ms,nodes,pack_tiles,pack_draws,pack_instances,pack_triangles,pack_objects,pack_undergrowth\n");
+        var sb = new StringBuilder("view,t,frame_ms,draws,prims,objects,render_cpu_ms,render_gpu_ms,nodes,pack_tiles,pack_draws,pack_instances,pack_triangles,pack_objects,pack_undergrowth,draws_visible,draws_shadow,draws_canvas,prims_visible,prims_shadow,prims_canvas,objects_visible,objects_shadow,objects_canvas\n");
         foreach (var s in _warm.Concat(_s))
             sb.Append(s.View).Append(',').Append(s.T.ToString("F3", CultureInfo.InvariantCulture)).Append(',').Append(s.Ms.ToString("F3", CultureInfo.InvariantCulture)).Append(',').Append(s.Draws).Append(',').Append(s.Prims)
-              .Append(',').Append(s.Objects).Append(',').Append(s.CpuMs.ToString("F3", CultureInfo.InvariantCulture)).Append(',').Append(s.GpuMs.ToString("F3", CultureInfo.InvariantCulture)).Append(',').Append(s.Nodes).Append(',').Append(s.PackTiles).Append(',').Append(s.PackDraws).Append(',').Append(s.PackInstances).Append(',').Append(s.PackTris).Append(',').Append(s.PackObjects).Append(',').Append(s.PackUnder).Append('\n');
+              .Append(',').Append(s.Objects).Append(',').Append(s.CpuMs.ToString("F3", CultureInfo.InvariantCulture)).Append(',').Append(s.GpuMs.ToString("F3", CultureInfo.InvariantCulture)).Append(',').Append(s.Nodes).Append(',').Append(s.PackTiles).Append(',').Append(s.PackDraws).Append(',').Append(s.PackInstances).Append(',').Append(s.PackTris).Append(',').Append(s.PackObjects).Append(',').Append(s.PackUnder)
+              .Append(',').Append(s.VisDraws).Append(',').Append(s.ShadowDraws).Append(',').Append(s.CanvasDraws).Append(',').Append(s.VisPrims).Append(',').Append(s.ShadowPrims).Append(',').Append(s.CanvasPrims)
+              .Append(',').Append(s.VisObjects).Append(',').Append(s.ShadowObjects).Append(',').Append(s.CanvasObjects).Append('\n');
         File.WriteAllText(Path.Combine(OutDir, "route-frames.csv"), sb.ToString());
         var perView = _s.GroupBy(x => x.View).Select(g => new { v = g.Key, draws = g.Average(x => x.Draws), ms = g.Average(x => x.Ms), prims = g.Average(x => x.Prims), p99 = P(g.Select(x => x.Ms).ToList(), 99) }).ToList();
         var warmMs = _warm.Select(x => x.Ms).ToList();
@@ -212,6 +220,12 @@ public partial class PerfRoute : Node
             ["ms_to_route_ready"] = _startMs, ["frame_ms"] = Stats(_s.Select(x => x.Ms).ToList()), ["fps_mean"] = 1000.0 / Math.Max(0.001, _s.Count == 0 ? 1 : _s.Average(x => x.Ms)),
             ["draws"] = Stats(_s.Select(x => x.Draws).ToList()), ["prims"] = Stats(_s.Select(x => x.Prims).ToList()), ["objects"] = Stats(_s.Select(x => x.Objects).ToList()),
             ["render_cpu_ms"] = Stats(_s.Select(x => x.CpuMs).ToList()), ["render_gpu_ms"] = Stats(_s.Select(x => x.GpuMs).ToList()),
+            ["by_pass"] = new // the root viewport only: the totals above also count the other viewports
+            {
+                draws = new { visible = Stats(_s.Select(x => x.VisDraws).ToList()), shadow = Stats(_s.Select(x => x.ShadowDraws).ToList()), canvas = Stats(_s.Select(x => x.CanvasDraws).ToList()) },
+                prims = new { visible = Stats(_s.Select(x => x.VisPrims).ToList()), shadow = Stats(_s.Select(x => x.ShadowPrims).ToList()), canvas = Stats(_s.Select(x => x.CanvasPrims).ToList()) },
+                objects = new { visible = Stats(_s.Select(x => x.VisObjects).ToList()), shadow = Stats(_s.Select(x => x.ShadowObjects).ToList()), canvas = Stats(_s.Select(x => x.CanvasObjects).ToList()) },
+            },
             ["per_view_mean_draws"] = Stats(perView.Select(x => x.draws).ToList()), ["per_view_mean_frame_ms"] = Stats(perView.Select(x => x.ms).ToList()),
             ["worst_views_by_draws"] = perView.OrderByDescending(x => x.draws).Take(5).Select(x => new { view = x.v, draws = x.draws, frame_ms = x.ms }).ToList(),
             ["warmup_frame_ms"] = Stats(warmMs), ["warmup_frames_over_33ms"] = warmMs.Count(x => x > 33.3), ["warmup_frames_over_100ms"] = warmMs.Count(x => x > 100), ["warmup_first_frames_ms"] = warmMs.Take(8).ToList(),

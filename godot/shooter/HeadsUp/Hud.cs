@@ -10,6 +10,7 @@ using Drycastle.Shooter.Maps;
 using Drycastle.Shooter.Menu;
 using Drycastle.Shooter.Net.Client;
 using Drycastle.ShooterCore.Chat;
+using Drycastle.ShooterCore.Diagnostics;
 using Drycastle.ShooterCore.Hud;
 using Drycastle.ShooterCore.Killstreaks;
 using Drycastle.ShooterCore.Match;
@@ -168,6 +169,7 @@ public partial class Hud : CanvasLayer
 
     public override void _Process(double delta)
     {
+        var pt = ClientProf.Begin();
         var now = HudUi.Now;
         _top.Tick();
         _respawn.Tick();
@@ -181,6 +183,7 @@ public partial class Hud : CanvasLayer
         _breath.Update(Breath?.Invoke() ?? (false, 0f, BreathState.BreathPhase.Ready));
         _screens.Tick();
         _scoreboard.Tick(ChatOpen);
+        ClientProf.End(ClientProf.S.HudOther, pt);
     }
 
     /// <summary>What the player looks through: the binoculars, else the scope, else the crosshair with its gap.</summary>

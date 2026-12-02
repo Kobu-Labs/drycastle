@@ -1,5 +1,6 @@
 using Godot;
 using Drycastle.Shooter.Menu;
+using Drycastle.ShooterCore.Diagnostics;
 using Drycastle.ShooterCore.Minimap;
 using NVector2 = System.Numerics.Vector2;
 using Vector2 = Godot.Vector2;
@@ -113,6 +114,7 @@ public sealed partial class Minimap : Control
 
     public override void _Process(double delta)
     {
+        var pt = ClientProf.Begin();
         if (_markers.HasPlayer) _shownYaw = MinimapView.Follow(_shownYaw, _markers.Yaw, (float)delta, FollowRate);
         EnsureTexture();
         // a still view with nothing moving or fading on it draws the same picture: skip the redraw (one more after the last mover is gone)
@@ -122,6 +124,7 @@ public sealed partial class Minimap : Control
         if (live || _wasAnimated || key != _drawnKey) QueueRedraw();
         _wasAnimated = live;
         _drawnKey = key;
+        ClientProf.End(ClientProf.S.HudOther, pt);
     }
 
     (Vector2, float, float, Vector2, bool, bool, NVector2?, int) _drawnKey;
@@ -138,6 +141,13 @@ public sealed partial class Minimap : Control
     }
 
     public override void _Draw()
+    {
+        var pt = ClientProf.Begin();
+        DrawMap();
+        ClientProf.End(ClientProf.S.MinimapDraw, pt);
+    }
+
+    void DrawMap()
     {
         var size = Size;
         DrawRect(new Rect2(Vector2.Zero, size), Backdrop);

@@ -43,26 +43,59 @@ public static class ClientProf
         CreaturesFlocks,
         CreaturesCitizens,
         CreaturesGang,
+        /// <summary>The meadow and pack-tree streaming round the camera (MapLoader's MeadowStreamer).</summary>
+        WorldStream,
+        /// <summary>The far figures' own animation stepping (CharacterView, every few frames by distance).</summary>
+        Anim,
+        /// <summary>The HUD node's own frame and the minimap's (Hud._Process, Minimap._Process; NetClient's share is <see cref="Hud"/>).</summary>
+        HudOther,
+        /// <summary>The minimap's redraw (runs after the process pass, with the deferred calls: in the frame's pre_draw, not process_all).</summary>
+        MinimapDraw,
         Count,
     }
 
-    static readonly string[] Names = { "net", "players", "creatures", "vehicles", "projectiles", "view", "hud", "predict", "reconcile", "net_snapshot", "net_world", "net_events", "creatures_animals", "creatures_flocks", "creatures_citizens", "creatures_gang" };
+    static readonly string[] Names = { "net", "players", "creatures", "vehicles", "projectiles", "view", "hud", "predict", "reconcile", "net_snapshot", "net_world", "net_events", "creatures_animals", "creatures_flocks", "creatures_citizens", "creatures_gang", "world_stream", "anim", "hud_other", "minimap_draw" };
     const int N = (int)S.Count;
     static readonly long[] Win = new long[N];
+    /// <summary>Bytes the main thread allocated in each scope (the "client: perf alloc" line, not sent).</summary>
+    static readonly long[] WinAlloc = new long[N];
+    // the thread's allocated bytes at the last lap, the last begin and a begin a nested one came inside (a packet's inside the net scope), by their
+    // timestamp: a Lap or End finds where its scope began from its t0, a scope whose start was overwritten counts its time and no bytes
+    static long _lapTs, _lapAt, _beginTs, _beginAt, _outerTs, _outerAt;
+    static bool _beginOpen;
 
     public static int ScopeCount => N;
     public static string Name(int scope) => scope >= 0 && scope < N ? Names[scope] : $"scope{scope}";
 
-    public static long Begin() => Stopwatch.GetTimestamp();
+    public static long Begin()
+    {
+        var a = GC.GetAllocatedBytesForCurrentThread();
+        var now = Stopwatch.GetTimestamp();
+        if (_beginOpen && _outerTs == 0) { _outerTs = _beginTs; _outerAt = _beginAt; } // a begin inside a scope that has not lapped yet
+        _beginTs = now; _beginAt = a; _beginOpen = true;
+        return now;
+    }
+
+    /// <summary>The bytes allocated since the mark at <paramref name="t0"/> (0 when it is no longer known); that mark is used up.</summary>
+    static long AllocSince(long t0, long a)
+    {
+        if (t0 == _lapTs) return a - _lapAt;
+        if (t0 == _beginTs) { _beginOpen = false; return a - _beginAt; }
+        if (t0 == _outerTs) { _outerTs = 0; return a - _outerAt; }
+        return 0;
+    }
 
     /// <summary>End of a scope that began at <paramref name="t0"/>.</summary>
-    public static void End(S s, long t0) => Win[(int)s] += Stopwatch.GetTimestamp() - t0;
+    public static void End(S s, long t0) => Lap(s, t0);
 
     /// <summary>Ends a scope and starts the next: returns the timestamp the next <see cref="Lap"/> or <see cref="End"/> takes.</summary>
     public static long Lap(S s, long t0)
     {
         var now = Stopwatch.GetTimestamp();
+        var a = GC.GetAllocatedBytesForCurrentThread();
         Win[(int)s] += now - t0;
+        WinAlloc[(int)s] += AllocSince(t0, a);
+        _lapTs = now; _lapAt = a;
         return now;
     }
 
@@ -71,6 +104,8 @@ public static class ClientProf
     {
         var d = Stopwatch.GetTimestamp() - t0;
         Win[(int)to] += d; Win[(int)from] -= d;
+        var b = AllocSince(t0, GC.GetAllocatedBytesForCurrentThread());
+        WinAlloc[(int)to] += b; WinAlloc[(int)from] -= b;
         return d;
     }
 
@@ -80,6 +115,47 @@ public static class ClientProf
         seconds = Math.Max(seconds, 1e-3);
         for (var i = 0; i < N && i < msPerSecond.Length; i++) msPerSecond[i] = (float)(Win[i] * 1000.0 / Stopwatch.Frequency / seconds);
         Array.Clear(Win);
+        _outerTs = 0; _beginOpen = false; // a begin no lap ever used does not hold the next nested one's bytes back
+    }
+
+    /// <summary>The period's bytes allocated by scope in kilobytes per second into <paramref name="kbPerSecond"/>; the next period starts.</summary>
+    public static void TakeAlloc(double seconds, Span<float> kbPerSecond)
+    {
+        seconds = Math.Max(seconds, 1e-3);
+        for (var i = 0; i < N && i < kbPerSecond.Length; i++) kbPerSecond[i] = (float)(WinAlloc[i] / 1024.0 / seconds);
+        Array.Clear(WinAlloc);
+    }
+
+    /// <summary>
+    /// The parts of a frame in the order they run (the "client: perf frame" line). Each is marked where it starts, so they tile the frame and sum to
+    /// the wall time: post_draw (present, OS events, input, the frame cap, the physics sync), physics_all (first to last node of the physics passes),
+    /// physics_server (the physics and navigation step after them), frame_signal (ProcessFrame: awaits and coroutines), process_all (first to last
+    /// node of the process pass), pre_draw (deferred calls, canvas redraws, transforms, deletes, timers, tweens), draw (FramePreDraw to FramePostDraw).
+    /// </summary>
+    public enum F { PostDraw, Physics, PhysicsServer, Signal, Process, PreDraw, Draw, Count }
+
+    static readonly string[] FrameNames = { "post_draw", "physics_all", "physics_server", "frame_signal", "process_all", "pre_draw", "draw" };
+    static readonly long[] FrameWin = new long[(int)F.Count];
+    static long _frameAt;
+    static F _framePart;
+
+    public static int FramePartCount => (int)F.Count;
+    public static string FrameName(int part) => part >= 0 && part < FrameNames.Length ? FrameNames[part] : $"part{part}";
+
+    /// <summary>The part <paramref name="part"/> starts now: the time since the last mark belongs to the part that mark started.</summary>
+    public static void Mark(F part)
+    {
+        var now = Stopwatch.GetTimestamp();
+        if (_frameAt != 0) FrameWin[(int)_framePart] += now - _frameAt;
+        _frameAt = now; _framePart = part;
+    }
+
+    /// <summary>The period's frame parts in milliseconds per second into <paramref name="msPerSecond"/>; the next period starts.</summary>
+    public static void TakeFrame(double seconds, Span<float> msPerSecond)
+    {
+        seconds = Math.Max(seconds, 1e-3);
+        for (var i = 0; i < FrameWin.Length && i < msPerSecond.Length; i++) msPerSecond[i] = (float)(FrameWin[i] * 1000.0 / Stopwatch.Frequency / seconds);
+        Array.Clear(FrameWin);
     }
 }
 
@@ -147,6 +223,8 @@ public static class ClientReport
         "video_mem_mb", "rss_mb", "gc_heap_mb", "alloc_mb_s", "gc_gen0", "gc_gen1", "gc_gen2", "gc_pause_ms",
         "rtt_ms", "rtt_var_ms", "loss_pct", "snaps_per_s", "snap_gap_max_ms", "tick_skips", "reconciles", "pred_err_max_m",
         "in_kb_s", "out_kb_s", "remotes", "world_entities", "res_w", "res_h", "driving",
+        // the root viewport's counters by pass (the totals above count every viewport)
+        "draws_visible", "draws_shadow", "draws_canvas", "prims_k_visible", "prims_k_shadow", "prims_k_canvas", "objects_visible", "objects_shadow", "objects_canvas",
     };
 
     public static int Index(string field) => Array.IndexOf(Fields, field);
@@ -246,7 +324,7 @@ public static class ClientReport
         return sb.ToString();
     }
 
-    /// <summary>The scopes as <c>name=ms_per_second</c> text, the body of the "client: perf scopes" log line.</summary>
+    /// <summary>The scopes as <c>name=ms_per_second</c> text, the body of the "client: perf scopes" log line (and of "client: perf alloc", kB per second).</summary>
     public static string ScopeLine(ReadOnlySpan<float> scopes)
     {
         var sb = new StringBuilder();
@@ -254,6 +332,18 @@ public static class ClientReport
         {
             if (i > 0) sb.Append(' ');
             sb.Append(ClientProf.Name(i)).Append('=').Append(scopes[i].ToString("0.##", CultureInfo.InvariantCulture));
+        }
+        return sb.ToString();
+    }
+
+    /// <summary>The frame parts as <c>name=ms_per_second</c> text, the body of the "client: perf frame" log line.</summary>
+    public static string FrameLine(ReadOnlySpan<float> parts)
+    {
+        var sb = new StringBuilder();
+        for (var i = 0; i < parts.Length; i++)
+        {
+            if (i > 0) sb.Append(' ');
+            sb.Append(ClientProf.FrameName(i)).Append('=').Append(parts[i].ToString("0.##", CultureInfo.InvariantCulture));
         }
         return sb.ToString();
     }
