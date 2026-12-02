@@ -119,10 +119,10 @@ public sealed class MeadowFile
         if (_entries.TryGetValue((cx, cy), out var e))
         {
             using var z = new ZLibStream(new MemoryStream(_data, _base + e.Offset, e.Length), CompressionMode.Decompress);
-            using var ms = new MemoryStream();
-            z.CopyTo(ms);
-            result = ms.ToArray();
-            if (result.Length != (Layers.Count + 1) * CellsPerChunk * CellsPerChunk) throw new FormatException($"meadow.bin: chunk {cx},{cy} has {result.Length} bytes");
+            // straight into an array of the size it must have: a growing MemoryStream and its copy were three times the chunk (large-object heap) per chunk first seen
+            result = new byte[(Layers.Count + 1) * CellsPerChunk * CellsPerChunk];
+            var got = z.ReadAtLeast(result, result.Length, throwOnEndOfStream: false);
+            if (got != result.Length || z.ReadByte() >= 0) throw new FormatException($"meadow.bin: chunk {cx},{cy} has {got}{(got == result.Length ? "+" : "")} bytes");
         }
         _decoded[(cx, cy)] = result;
         return result;
