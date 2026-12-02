@@ -9,7 +9,8 @@ namespace Drycastle.Shooter.Menu;
 /// Settings: Graphics / Audio / Controls / Gameplay / Accessibility, one config file. Every change previews live on the
 /// shared settings; Apply saves, Revert restores the saved values, Back with unsaved changes asks. Fullscreen changes
 /// ask to keep within 10 s and revert on their own. PageUp/PageDown switch tab; rebinding captures the next key or mouse
-/// button (Esc cancels; a key another action holds swaps the two and says so).
+/// button (Esc cancels; a key another action holds swaps the two and says so). The renderer is the one setting with no live preview:
+/// the engine picks it at start, so it is saved for the next start and says so while it differs from the running one.
 /// </summary>
 public partial class SettingsScreen : MenuScreen
 {
@@ -135,7 +136,7 @@ public partial class SettingsScreen : MenuScreen
         Row(labelKey, wrap, helpKey);
     }
 
-    void Segmented(string labelKey, string[] names, int value, Action<int> set)
+    void Segmented(string labelKey, string[] names, int value, Action<int> set, string? helpKey = null)
     {
         var h = Ui.HBox();
         var grp = new ButtonGroup();
@@ -146,7 +147,7 @@ public partial class SettingsScreen : MenuScreen
             b.ToggleMode = true; b.ButtonGroup = grp; b.ButtonPressed = i == value;
             h.AddChild(b);
         }
-        Row(labelKey, h);
+        Row(labelKey, h, helpKey);
     }
 
     // ---- pages ----
@@ -160,8 +161,16 @@ public partial class SettingsScreen : MenuScreen
         });
         Toggle("graphics.vsync", _draft.VSync, on => _draft.VSync = on);
         Segmented("graphics.msaa", GameSettings.MsaaNames, _draft.Msaa, i => _draft.Msaa = i);
+        // the engine picks its renderer at start only (#446): the choice is saved now and says so while it differs from the running one
+        var pending = Ui.Lbl("", "HudSmall", 0, true);
+        void ShowPending() { pending.Visible = GameSettings.RunningRenderer >= 0 && _draft.ResolvedRenderer != GameSettings.RunningRenderer; pending.Text = Strings.F("graphics.renderer.pending", RendererName(GameSettings.RunningRenderer)); }
+        Segmented("graphics.renderer", new[] { RendererName(0), RendererName(1), Strings.F("graphics.renderer.auto", RendererName(GameSettings.AutoRenderer)) }, _draft.Renderer, i => { _draft.Renderer = i; ShowPending(); }, "graphics.renderer.help");
+        _page.AddChild(pending);
+        ShowPending();
         Slider("graphics.brightness", SettingsRanges.BrightnessMin * 100, SettingsRanges.BrightnessMax * 100, 5, _draft.Brightness * 100, v => Strings.F("fmt.percent", (int)v), v => _draft.Brightness = v / 100f);
     }
+
+    static string RendererName(int i) => Strings.T(i == 1 ? "graphics.renderer.performance" : "graphics.renderer.quality");
 
     /// <summary>Set by the screenshot mode: no timed dialogs.</summary>
     public static bool Instant { get; set; }
@@ -274,10 +283,11 @@ public partial class SettingsScreen : MenuScreen
 
     void Apply()
     {
+        var rendererChanged = _draft.ResolvedRenderer != _saved.ResolvedRenderer;
         _draft.Save();
         _saved = _draft.Clone();
         RefreshButtons();
-        Shell.Toast(Strings.T("settings.saved"));
+        Shell.Toast(Strings.T(rendererChanged ? "settings.saved.restart" : "settings.saved"));
     }
 
     void Revert()

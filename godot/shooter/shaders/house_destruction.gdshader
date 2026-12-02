@@ -7,6 +7,10 @@
 shader_type spatial;
 render_mode blend_mix, depth_draw_opaque, cull_back, diffuse_burley, specular_schlick_ggx;
 
+// Snow on the roof (#514): HouseWorldNode loads this file through SnowCover.Splice, which turns the next line into the shared snow code (MapLoader
+// snow_cover.gdshaderinc: snow_cover, snow_min_y, snow_mix_above) and defines SNOW_COVER. Loaded as it is, the shader draws without snow.
+// @snow_cover
+
 uniform mat4 world_to_grid;
 uniform vec3 grid_size = vec3(1.0);
 // > 0 (fence walls): a fragment this many cells or fewer outside the grid reads the nearest cell, so faces beyond a thin wall's one row are cut too
@@ -34,7 +38,12 @@ void fragment() {
 			discard;
 		}
 	}
+#ifdef SNOW_COVER
+	// a hollow house's snow_min_y is its ceiling: the roof (and the roof's cut faces, house_<id>_cut) are white, the floors under it are not
+	ALBEDO = snow_mix_above(COLOR.rgb, world_normal.y, world_pos.y);
+#else
 	ALBEDO = COLOR.rgb;
+#endif
 	ROUGHNESS = 1.0;
 	METALLIC = 0.0;
 	SPECULAR = 0.0;

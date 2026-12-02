@@ -26,6 +26,10 @@ internal sealed class CorpseView
     /// <summary>When the entity first came (client clock), and whether the collapse question is settled (<see cref="CorpsesClient"/>).</summary>
     public double Born;
     public bool Decided;
+    /// <summary>The place and turn the render last wrote to <see cref="Node"/>: a body that lies still is not written again every frame; <see cref="Placed"/> false writes it next frame.</summary>
+    public Vector3 PlacedPos;
+    public Basis PlacedBasis;
+    public bool Placed;
 }
 
 /// <summary>How a bale corpse is drawn (#351): its model hangs under <see cref="Spin"/>; <see cref="Shown"/> is the smoothed position, <see cref="Angle"/> the turn about its own axis, <see cref="Body"/> the caught body inside it.</summary>

@@ -9,6 +9,7 @@ using Drycastle.Shooter.Net.Server.Remains;
 using Drycastle.Shooter.Net.Server.Statuses;
 using Drycastle.Shooter.Net.Server.Streaks;
 using Drycastle.Shooter.Net.Server.VillageRadio;
+using Drycastle.ShooterCore.Bots;
 using Drycastle.ShooterCore.Items;
 using Drycastle.ShooterCore.Match;
 using Drycastle.ShooterCore.Movement;
@@ -36,14 +37,16 @@ internal sealed class LifeEvents
     readonly Action<PlayerKilled> _harvesterKill;
     readonly Action<ushort, ushort> _lossKill;
     readonly Action<ushort> _lossDeath;
+    readonly Action<Vector3> _playerKill;
 
     /// <param name="harvesterKill">Before the corpse: a body the harvester killed is not thrown.</param>
     /// <param name="lossKill">The loss test's count of the kills and the deaths (killer, victim / victim).</param>
+    /// <param name="playerKill">An enemy player (no bot, no sandbox player, no teammate) was killed by a player, where they were: a Bloodstone may lie there.</param>
     public LifeEvents(ServerContext ctx, SmokeStats smoke, ProgressionServer progress, BotServer bots, ItemsFile items, ItemsServer gear, StatusServer status, RozhlasServer rozhlas, StreakServer streaks,
-        DeathPush deathPush, CorpseServer remains, CarSeats seats, bool weaponsSmoke, bool rpgSmoke, Action<PlayerKilled> harvesterKill, Action<ushort, ushort> lossKill, Action<ushort> lossDeath)
+        DeathPush deathPush, CorpseServer remains, CarSeats seats, bool weaponsSmoke, bool rpgSmoke, Action<PlayerKilled> harvesterKill, Action<ushort, ushort> lossKill, Action<ushort> lossDeath, Action<Vector3> playerKill)
     {
         _ctx = ctx; _smoke = smoke; _progress = progress; _bots = bots; _items = items; _gear = gear; _status = status; _rozhlas = rozhlas; _streaks = streaks; _deathPush = deathPush; _remains = remains; _seats = seats;
-        _weaponsSmoke = weaponsSmoke; _rpgSmoke = rpgSmoke; _harvesterKill = harvesterKill; _lossKill = lossKill; _lossDeath = lossDeath;
+        _weaponsSmoke = weaponsSmoke; _rpgSmoke = rpgSmoke; _harvesterKill = harvesterKill; _lossKill = lossKill; _lossDeath = lossDeath; _playerKill = playerKill;
     }
 
     public void Spawned(PlayerSpawned s)
@@ -80,6 +83,7 @@ internal sealed class LifeEvents
         _progress.RecordKill(k);
         var fromStreak = _streaks.Kill(k, _progress.WeaponKey(k.Weapon));
         if (_progress.Scores(k.Killer) && _progress.Scores(k.Victim)) _progress.Kill(new KillFacts(k.Killer, k.Victim, k.Cause, fromStreak)); // the death of a bot (#214) or of a sandbox player grants no XP
+        if (victim != null && _progress.Scores(k.Killer) && _progress.Scores(k.Victim) && BotEnemies.IsEnemy(_ctx.Match, k.Killer, k.Victim)) _playerKill(victim.Body.GlobalPosition);
         _ctx.Broadcast(EventKind.Kill, MatchCodec.Encode(new KillMsg(k.Killer, k.Victim, k.Weapon, k.Cause)));
     }
 
@@ -91,7 +95,7 @@ internal sealed class LifeEvents
         _lossDeath(d.Victim);
         _progress.RecordDeath(d.Victim);
         _streaks.Death(d.Victim);
-        _remains.Spawn(d.Victim);
+        _remains.Spawn(d.Victim, d.Killer != d.Victim && _ctx.Match.Get(d.Killer) is not { Sandbox: true } && _ctx.Match.Get(d.Victim) is not { Sandbox: true }); // a sandbox kill counts for nothing
         _ctx.Broadcast(EventKind.Death, MatchCodec.Encode(new DeathMsg(d.Victim, d.Killer, d.RespawnDelay, _deathPush.TakeFlight(d.Victim))));
     }
 

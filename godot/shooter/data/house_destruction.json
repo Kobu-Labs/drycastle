@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "_note": "House destruction (docs/house-destruction.md Contract 5). carve.by_source: carve radius in metres by blast source, else splash radius * default_share; 0 = no carve. materials: resist (1.0 = the radius as is, 0 = never carved; read in 1/16 units), weight and strength (load before a cell crumbles) per cell material. support: passes of detach + load, span_cells (0 = off). fracture: Voronoi pieces of a fallen part. debris: the client's cosmetic debris; rubble fade|stay (/rubble overrides it for the round). ram: a vehicle that loses min_speed m/s (13.9 = 50 km/h) to a hollow house's wall in one tick rams it: its momentum (mass * speed lost) against momentum_per_cell * resist for every cell of the hole its cross-section needs (one sphere covering it plus margin_m, centred depth_m / 2 past the wall's face); more goes through, slowed by the cost; less leaves a dent of up to dent_max_m and stops.",
+  "_note": "House destruction (docs/house-destruction.md Contract 5). carve.by_source: carve radius in metres by blast source, else splash radius * default_share; 0 = no carve. materials: resist (1.0 = the radius as is, 0 = never carved; read in 1/16 units), weight and strength (load before a cell crumbles) per cell material. support: passes of detach + load, span_cells (0 = off). fracture: Voronoi pieces of a fallen part. debris: the client's cosmetic debris; rubble fade|stay (/rubble overrides it for the round). ram: a vehicle that loses min_speed m/s (13.9 = 50 km/h) to a hollow house's wall in one tick rams it: its momentum (mass * speed lost) against momentum_per_cell * resist for every cell of the hole its cross-section needs (one sphere covering it plus margin_m, centred depth_m / 2 past the wall's face); more goes through, slowed by the cost; less leaves a dent of up to dent_max_m and stops. ice (docs/ice.md): the runtime ice sheet over water bodies; its material has no weight or strength (it floats, no support pass); a freeze grows cell by cell: freeze_step_s per cell of distance to the nearest of the shore cells, freeze_seeds_per_tile seeds and any ice still standing, plus up to freeze_noise_s, never past freeze_max_s; a thaw takes thaw_step_s per cell of distance to the nearest of thaw_seeds_per_tile seeds (and every hole) plus up to thaw_noise_s, never past thaw_max_s; a bullet makes a hole of bullet_radius_m in the ice.",
   "enabled": true,
   "carve": { "default_share": 0.2,
              "by_source": { "rpg": 2.0, "grenade": 1.5, "cannon": 0.6, "flak": 0.0, "gunship_rocket": 1.6,
@@ -14,11 +14,13 @@
     "roof":       { "resist": 0.5, "weight": 1, "strength": 400 },
     "brick":      { "resist": 2.6, "weight": 4, "strength": 1500 },
     "stone":      { "resist": 3.2, "weight": 5, "strength": 2000 },
-    "concrete":   { "resist": 2.0, "weight": 4, "strength": 1500 }
+    "concrete":   { "resist": 2.0, "weight": 4, "strength": 1500 },
+    "ice":        { "resist": 0.8, "weight": 0, "strength": 0 }
   },
   "support": { "max_passes": 4, "span_cells": 0 },
   "fracture": { "cells_per_piece": 24, "impact_bias": 0.6, "dust_below_cells": 4 },
   "debris": { "rubble": "fade", "fade_after_s": 15, "fade_s": 2, "max_bodies": 64, "max_distance_m": 150,
               "break_impulse": 4.0, "second_break": true, "stay_cap_cells": 20000 },
+  "ice": { "freeze_seeds_per_tile": 24, "freeze_step_s": 1, "freeze_noise_s": 2, "freeze_max_s": 90, "thaw_seeds_per_tile": 24, "thaw_step_s": 3, "thaw_noise_s": 4, "thaw_max_s": 290, "bullet_radius_m": 0.3 },
   "ram": { "enabled": true, "min_speed": 13.9, "momentum_per_cell": 130, "dent_max_m": 1.2, "margin_m": 0.15, "probe_m": 0.5, "depth_m": 0.6 }
 }

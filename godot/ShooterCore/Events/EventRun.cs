@@ -46,16 +46,16 @@ public sealed class EventRun
 }
 
 /// <summary>
-/// The events a server can run, and the one that is running: at most one at a time (the first version has no scheduler). Every kind an admin can start with
+/// The events a server can run, and the one that is running: at most one at a time. Every kind an admin (or the Event schedule, <see cref="EventScheduler"/>) can start with
 /// <c>/event &lt;kind&gt;</c> registers its run here (<see cref="Start"/>) and books its end (<see cref="End(EventPhase, double)"/>), so "an event is running"
 /// is one fact the Bigfoot, the Holy Mass, the Demon and the Thieves all see: <see cref="WhyNotStart"/> is the one refusal each start command asks before it begins anything.
 /// </summary>
 public sealed class EventBook
 {
-    public const string Bigfoot = "bigfoot", Mass = "mass", Demon = "demon", Thieves = "thieves", Harvester = "harvester", Scud = "scud";
+    public const string Bigfoot = "bigfoot", Mass = "mass", Demon = "demon", Thieves = "thieves", Harvester = "harvester", Scud = "scud", Soccer = "soccer";
 
     /// <summary>The kinds an admin can start with <c>/event &lt;kind&gt;</c> that take part in "one at a time".</summary>
-    public static readonly IReadOnlyList<string> Startable = new[] { Bigfoot, Mass, Demon, Thieves, Harvester, Scud };
+    public static readonly IReadOnlyList<string> Startable = new[] { Bigfoot, Mass, Demon, Thieves, Harvester, Scud, Soccer };
 
     /// <summary>The running event, or null.</summary>
     public EventRun? Current { get; private set; }

@@ -9,6 +9,7 @@ shader_type spatial;
 render_mode diffuse_burley, specular_schlick_ggx, CULL_MODE;
 
 // @include tree_cut
+// @include snow_cover
 
 uniform sampler2D albedo_tex : source_color, filter_linear_mipmap, repeat_enable;
 uniform vec4 albedo_colour : source_color = vec4(1.0);
@@ -36,8 +37,10 @@ uniform float under_sink = 0.5;
 varying flat vec3 tint;
 varying flat float tinted;
 varying flat vec4 card; // xyz: the model's X axis in the world, w: 1 on a card
+varying float up; // the world normal's y for the snow cover (#514); a card has the picture's, in the fragment
 
 void vertex() {
+	up = snow_up(MODEL_NORMAL_MATRIX, NORMAL);
 	float kind = COLOR.a;
 	bool object_card = abs(kind - 0.375) < 0.06;
 	bool is_card = object_card || abs(kind - 0.875) < 0.06;
@@ -57,6 +60,7 @@ void vertex() {
 		if (!pack_gone || card_gone) {
 			VERTEX = vec3(0.0);
 		}
+		up = 0.0; // a card is a flat picture: its normal is the picture's (fragment), not the quad's
 		card = vec4(NORMAL, 1.0); // the tile is not turned, so the mesh's frame is the world's
 		NORMAL = vec3(0.0, 1.0, 0.0);
 	} else if (tree_is_baked(tree_far(UV2, VERTEX.y, MODEL_MATRIX, tree_cut))) {
@@ -82,6 +86,7 @@ void fragment() {
 	float luma = dot(varied, lum);
 	varied = mix(vec3(luma), varied, foliage_saturation) * foliage_gain;
 	ALBEDO = mix(c.rgb, varied, leaf);
+	float snow_n = up;
 	if (card.w > 0.5) {
 		// the picture's normal, from the model's frame to the world (X axis from the vertex, Y up, Z across) and on to the view
 		vec3 n = texture(normal_tex, UV).xyz * 2.0 - 1.0;
@@ -98,8 +103,10 @@ void fragment() {
 				view_n -= 2.0 * toward * face;
 			}
 			NORMAL = view_n;
+			snow_n = world_n.y;
 		}
 	}
+	ALBEDO = snow_mix(ALBEDO, snow_n); // snow on what faces up (crowns), #514
 	ROUGHNESS = roughness;
 	METALLIC = metallic;
 	SPECULAR = specular;

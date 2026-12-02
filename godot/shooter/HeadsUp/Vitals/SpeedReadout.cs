@@ -7,6 +7,7 @@ namespace Drycastle.Shooter.HeadsUp.Vitals;
 internal sealed class SpeedReadout
 {
     readonly Label _label;
+    int _kmh = int.MinValue; // the speed shown (MinValue: none): the text is formatted only when the whole km/h changes, not every frame
 
     public SpeedReadout(Control root)
     {
@@ -19,13 +20,18 @@ internal sealed class SpeedReadout
     public void SetSpeed(float? kmh)
     {
         _label.Visible = kmh != null;
-        if (kmh != null) HudUi.Set(_label, Strings.F("hud.vehicle.speed", (int)Math.Round(kmh.Value)));
+        if (kmh == null) { _kmh = int.MinValue; return; }
+        var whole = (int)Math.Round(kmh.Value);
+        if (whole == _kmh) return;
+        _kmh = whole;
+        HudUi.Set(_label, Strings.F("hud.vehicle.speed", whole));
     }
 
     /// <summary>The readout as text; null hides it. A change of text only.</summary>
     public void SetText(string? text)
     {
         _label.Visible = text != null;
+        _kmh = int.MinValue;
         if (text != null) HudUi.Set(_label, text);
     }
 }

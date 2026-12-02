@@ -1,5 +1,6 @@
 using Godot;
 using Drycastle.Shooter.Net.Server.Fences;
+using Drycastle.Shooter.Ice;
 using Drycastle.Shooter.Net.Server.Houses;
 using Drycastle.Shooter.Net.Server.Panes;
 using Drycastle.ShooterCore.Buildings.Destruction;
@@ -16,10 +17,14 @@ internal sealed class WorldBlasts
     readonly GlassServer _glass;
     readonly HouseDestructionServer _houses;
     readonly FenceDestructionServer _fences;
+    readonly IceServer _ice;
 
-    public WorldBlasts(GlassServer glass, HouseDestructionServer houses, FenceDestructionServer fences)
+    /// <summary>What a blast pushes besides (the soccer ball): its centre and radius.</summary>
+    public Action<System.Numerics.Vector3, float>? Pushed { get; set; }
+
+    public WorldBlasts(GlassServer glass, HouseDestructionServer houses, FenceDestructionServer fences, IceServer ice)
     {
-        _glass = glass; _houses = houses; _fences = fences;
+        _glass = glass; _houses = houses; _fences = fences; _ice = ice;
     }
 
     /// <summary>The panes, the houses and the thin fences: a blast at <paramref name="at"/> (Godot world) of <paramref name="splashRadius"/>; <paramref name="glassDamage"/> is the pane damage at its centre (glass.json's when null).</summary>
@@ -28,12 +33,16 @@ internal sealed class WorldBlasts
         _glass.Blast(at, splashRadius, glassDamage);
         _houses.Blast(at, splashRadius, source);
         _fences.Blast(at, splashRadius);
+        _ice.Blast(at, splashRadius, source);
+        Pushed?.Invoke(new System.Numerics.Vector3(at.X, at.Y, at.Z), splashRadius);
     }
 
-    /// <summary>The houses and the thin fences, for a blast that leaves glass alone.</summary>
+    /// <summary>The houses, the ice and the thin fences, for a blast that leaves glass alone.</summary>
     public void Carve(Vector3 at, float splashRadius, BlastSource source)
     {
         _houses.Blast(at, splashRadius, source);
         _fences.Blast(at, splashRadius);
+        _ice.Blast(at, splashRadius, source);
+        Pushed?.Invoke(new System.Numerics.Vector3(at.X, at.Y, at.Z), splashRadius);
     }
 }

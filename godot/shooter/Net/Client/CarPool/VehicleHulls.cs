@@ -91,6 +91,12 @@ internal sealed class VehicleHulls
     /// Bullet hole for a hitscan shot that the server stopped at <paramref name="end"/>: on the vehicle the ray enters at the end (a car
     /// is hit at its hit box, and the hole rides its node), otherwise on the world.
     /// </summary>
+    /// <summary>Beyond this distance from the camera a bullet hole is invisible (its decal fades out between 60 and 80 m, BulletHoles), so none is placed.</summary>
+    public const float HoleRange = 80f;
+
+    /// <summary>Whether a bullet hole at <paramref name="at"/> would be seen from the camera (<see cref="HoleRange"/>).</summary>
+    public bool HoleVisible(Vector3 at) => _ctx.Owned.GetViewport()?.GetCamera3D() is not { } cam || cam.GlobalPosition.DistanceSquaredTo(at) <= HoleRange * HoleRange;
+
     public void ShotHole(Vector3 from, Vector3 end)
     {
         var d = end - from;

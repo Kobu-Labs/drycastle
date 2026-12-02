@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "_note": "The Event schedule (GLOSSARY: Event schedule; EventScheduleFile, ShooterCore/Events/EventSchedule.cs; checked at load). The server starts an Event by itself: the first of a round first_min_minutes..first_max_minutes after its start, each later one gap_min_minutes..gap_max_minutes after the last Event ended (whoever started it). The clock runs only while a round runs, at least min_humans humans play and no Event runs. weights: a kind's share of the draws (0 or absent: never; the kind that ran last is not drawn again while another can be). A drawn kind that cannot start (no pitch, a Scud truck still out) is left out and another is drawn retry_seconds later. enabled false: only /event starts Events (/event schedule on|off|now for the session). The harvester is not here: it has its own clock.",
+  "enabled": true,
+  "first_min_minutes": 3,
+  "first_max_minutes": 6,
+  "gap_min_minutes": 10,
+  "gap_max_minutes": 20,
+  "retry_seconds": 30,
+  "min_humans": 1,
+  "weights": {
+    "bigfoot": 1,
+    "thieves": 1,
+    "scud": 1,
+    "soccer": 1,
+    "mass": 1
+  }
+}

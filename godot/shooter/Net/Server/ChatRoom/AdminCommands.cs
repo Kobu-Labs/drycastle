@@ -30,14 +30,16 @@ internal sealed class AdminCommands
     readonly DemonServer _demon;
     readonly Action<string, ServerClient> _startEvent;
     readonly Action<ServerClient, string> _endCurrentEvent;
+    readonly Action<ServerClient, string> _eventSchedule;
 
     /// <param name="startEvent">Starts the event kind of the table (bigfoot, mass, thieves, ...) for the admin.</param>
     /// <param name="endCurrentEvent">"/event current end" or "cancel": concludes or removes the running event by its kind.</param>
+    /// <param name="eventSchedule">"/event schedule" with nothing, "on", "off" or "now": the Event schedule's state and switch.</param>
     public AdminCommands(ServerContext ctx, Func<DayClock> clock, Action<DayClock> setClock, Func<WorldQuery> query, WeaponsFile weapons, RocketIds rocketIds,
-        RozhlasServer rozhlas, IntelServer intel, DemonServer demon, Action<string, ServerClient> startEvent, Action<ServerClient, string> endCurrentEvent)
+        RozhlasServer rozhlas, IntelServer intel, DemonServer demon, Action<string, ServerClient> startEvent, Action<ServerClient, string> endCurrentEvent, Action<ServerClient, string> eventSchedule)
     {
         _ctx = ctx; _clock = clock; _setClock = setClock; _query = query; _weapons = weapons; _rocketIds = rocketIds;
-        _rozhlas = rozhlas; _intel = intel; _demon = demon; _startEvent = startEvent; _endCurrentEvent = endCurrentEvent;
+        _rozhlas = rozhlas; _intel = intel; _demon = demon; _startEvent = startEvent; _endCurrentEvent = endCurrentEvent; _eventSchedule = eventSchedule;
     }
 
     /// <summary>
@@ -81,6 +83,7 @@ internal sealed class AdminCommands
         var action = args.Count > 1 ? args[1] : "";
         var allowed = args[0] switch { "intel" => "clear", "current" => "end or cancel", _ => "" }; // the parser only lets known events and actions through; whether they belong together is checked here
         if (args[0] == "current") { _endCurrentEvent(c, action); return; }
+        if (args[0] == "schedule") { _eventSchedule(c, action); return; }
         if (action != "" && (args[0] != "intel" || action != "clear"))
         {
             _ctx.ChatTo(c, ChatLineKind.Error, allowed == "" ? $"/event {args[0]} takes no action." : $"/event {args[0]} takes {allowed}.");

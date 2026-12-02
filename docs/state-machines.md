@@ -16,6 +16,7 @@ stateDiagram-v2
     Idle --> Walk
     Idle --> Sit
     Idle --> Bark
+    Idle --> Fetch
     Idle --> Flee
     Idle --> Vanish
     Idle --> Carried
@@ -23,29 +24,38 @@ stateDiagram-v2
     Idle --> Dead
     Idle --> Flying
     Eat --> Idle
+    Eat --> Fetch
     Eat --> Flee
     Eat --> Vanish
     Eat --> Carried
     Eat --> Thrown
     Eat --> Dead
     Sit --> Idle
+    Sit --> Fetch
     Sit --> Flee
     Sit --> Vanish
     Sit --> Carried
     Sit --> Thrown
     Sit --> Dead
     Bark --> Idle
+    Bark --> Fetch
     Bark --> Flee
     Bark --> Vanish
     Bark --> Carried
     Bark --> Thrown
     Bark --> Dead
     Walk --> Idle
+    Walk --> Fetch
     Walk --> Flee
     Walk --> Vanish
     Walk --> Carried
     Walk --> Thrown
     Walk --> Dead
+    Fetch --> Idle
+    Fetch --> Flee
+    Fetch --> Carried
+    Fetch --> Thrown
+    Fetch --> Dead
     Flee --> Idle
     Flee --> Vanish
     Flee --> Carried
@@ -71,7 +81,7 @@ stateDiagram-v2
 - **Idle**: Stands for a random while (clock: idle seconds), then Choose: sit or bark (species that opt in), eat, or walk to a spot near home.
 - **Eat**: Grazes (clock: eat seconds), then stands.
 - **Walk**: Walks to a wander target (clock: the time budget to arrive, then it gives up and stands).
-- **Flee**: Runs from the threat or the shooter; no clock of its own (calm and alarm timers run beside). Calms down into Idle.
+- **Flee**: Runs from the threat or the shooter; no clock of its own (calm and alarm timers run beside). Calms down into Idle. A pet only ever runs with a grenade in its mouth, from the thrower (RunOff).
 - **Dead**: A body a vehicle threw flies on first. Lies for corpse_seconds (the clock's elapsed time; a Phoenix's is the ash), then the entity ends; a one-hit species' entity ends at once. Never left.
 - **Sit**: Sits for a random while (clock: sit seconds; the client plays sit-down, holds, stands up after), then stands. Species with a sit rule only.
 - **Bark**: Barks once (clock: the bark clip's length), then stands. Species with a bark rule only.
@@ -83,6 +93,7 @@ stateDiagram-v2
 - **Falling**: Dives along a straight line from where it was hit to its crash site (clock: fall_seconds; the position follows the line, pitch is the line's), then Crashes. No hit target (bullets and blasts pass through it) so a hit cannot reach it.
 - **Crashed**: Seated and alive at the crash site, stationary (Perched clip, fire and embers on the client), no clock: it stays until killed or the round ends. The ONLY state the second hit counts in: a damaging hit sets it Burning and takes the Hunt (Died is raised, the shooter is the Killer).
 - **Burning**: Dies in a big flame (clock: burn_seconds), no longer alive and no hit target; then it is Dead and the mineral is dropped (Dropped). Only Dead follows.
+- **Fetch**: A fetching look of a pet (a Labrador) runs to a thrown grenade near it (GrenadeFetch), over open ground, out of its Pen too (clock: fetch seconds, then it gives up and stands). At the grenade it takes it: Flee.
 
 ## App.Phase
 
@@ -746,6 +757,84 @@ stateDiagram-v2
 - **Cruise**: Flies to a waypoint near home at the species' speed (no clock: a waypoint is reached by distance), then picks the next. A threat within scatter_radius_m sends it to Scatter.
 - **Scatter**: Flies away from the threat, faster and climbing (clock: scatter_seconds), then returns to Cruise and heads for its next waypoint.
 
+## Footballer.State
+
+What a Footballer of the Soccer event is doing; the replicated state byte and the client's clip.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Standing
+    Standing --> Jogging
+    Standing --> Running
+    Standing --> Dribbling
+    Standing --> Kicking
+    Standing --> Holding
+    Standing --> Celebrating
+    Standing --> Collapsed
+    Jogging --> Standing
+    Jogging --> Running
+    Jogging --> Dribbling
+    Jogging --> Kicking
+    Jogging --> Holding
+    Jogging --> Celebrating
+    Jogging --> Collapsed
+    Running --> Standing
+    Running --> Jogging
+    Running --> Dribbling
+    Running --> Kicking
+    Running --> Holding
+    Running --> Celebrating
+    Running --> Collapsed
+    Dribbling --> Standing
+    Dribbling --> Jogging
+    Dribbling --> Running
+    Dribbling --> Kicking
+    Dribbling --> Holding
+    Dribbling --> Celebrating
+    Dribbling --> Collapsed
+    Kicking --> Standing
+    Kicking --> Jogging
+    Kicking --> Running
+    Kicking --> Dribbling
+    Kicking --> Holding
+    Kicking --> Celebrating
+    Kicking --> Collapsed
+    Holding --> Standing
+    Holding --> Jogging
+    Holding --> Running
+    Holding --> Dribbling
+    Holding --> Kicking
+    Holding --> Celebrating
+    Holding --> Collapsed
+    Celebrating --> Standing
+    Celebrating --> Jogging
+    Celebrating --> Running
+    Celebrating --> Dribbling
+    Celebrating --> Kicking
+    Celebrating --> Holding
+    Celebrating --> Collapsed
+    Collapsed --> Standing
+    Collapsed --> Jogging
+    Collapsed --> Running
+    Collapsed --> Dribbling
+    Collapsed --> Kicking
+    Collapsed --> Holding
+    Collapsed --> Celebrating
+    Dead --> [*]
+```
+
+From any state: Dead
+
+- **Standing**: In place, facing the ball.
+- **Jogging**: Moving to its spot in the formation.
+- **Running**: Chasing the ball, pressing a dribbler, or fetching a ball that went out.
+- **Dribbling**: The ball at its feet: a dribble, or carrying it back onto the pitch.
+- **Kicking**: The swing of a kick (a pass, a shot, a clearance); kick_seconds.
+- **Holding**: A keeper with the ball in its hands, until it plays it (keeper_hold_seconds).
+- **Celebrating**: Its team scored, or won at full time.
+- **Collapsed**: Its team lost at full time: down on the grass.
+- **Dead**: Killed by a hit (any hit kills); lies until the event ends.
+
 ## GangMember.State
 
 What a Gang member of a Raid is doing; the replicated state byte.
@@ -1112,6 +1201,26 @@ stateDiagram-v2
 - **MyLog**: The default, and where a screen opens. The asker's own log.
 - **PlayerLog**: Another player's log, opened from a name. Esc goes up to My Log; another tab keeps it parked on the first tab.
 - **Rewards**: The asker's own progress to the collection tiers and what each gives (#473); another player's log stays parked on the first tab.
+
+## Ice.Phase
+
+The ice of the water bodies over the year: none, growing cell by cell while it snows, whole, melting away when the snow stops.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Open
+    Open --> Freezing
+    Freezing --> Frozen
+    Freezing --> Thawing
+    Frozen --> Thawing
+    Thawing --> Open
+    Thawing --> Freezing
+```
+
+- **Open**: No ice: every cell removed, the water reads as water. Snow starts the freeze.
+- **Freezing**: Cells grow along the freeze plan (shore, seeds, standing ice); each is solid the moment it grows. Ends in Frozen when the last has; the snow stopping starts a thaw from the state it has.
+- **Frozen**: Whole (or as carved). Holes stay until it thaws. The snow stopping starts the thaw.
+- **Thawing**: Cells melt along the thaw plan (holes and seeds first); ends in Open when the last has. Snow returning starts a freeze from the state it has.
 
 ## Interact.Hold
 
@@ -1827,6 +1936,51 @@ stateDiagram-v2
 - **Whole**: Straight on its clamps. A whole plate has no clock and no machine; a new round straightens every plate without a transition.
 - **Bent**: Tilted and sagging on its upper clamp (clock: respawn_seconds). A second shot changes nothing and does not restart the clock.
 
+## Soccer.Phase
+
+Where a match of the Soccer event is: kickoff, play, ball out, goal, full time.
+
+```mermaid
+stateDiagram-v2
+    [*] --> KickOff
+    KickOff --> Play
+    KickOff --> FullTime
+    Play --> Out
+    Play --> Goal
+    Play --> FullTime
+    Out --> Play
+    Out --> Goal
+    Out --> KickOff
+    Out --> FullTime
+    Goal --> KickOff
+    Goal --> FullTime
+    FullTime --> [*]
+```
+
+- **KickOff**: The ball on the centre spot, both teams walk to their halves; the taker passes when all are in place (kick_off_min_seconds) or at kick_off_max_seconds. A player's push starts play at once.
+- **Play**: Chasers go for the ball, dribblers shoot, pass or clear, the rest keep the formation, keepers guard.
+- **Out**: The ball left the pitch: the nearest outfield Footballer fetches it, carries it back to where it went out and passes it in. Too far (fetch_max_m) or too long (out_max_seconds): back to the centre spot and a kickoff.
+- **Goal**: The ball crossed a goal line between the posts under the bar: the scorers celebrate for goal_seconds, then the team that conceded kicks off.
+- **FullTime**: The clock ran out: the winners celebrate, the losers collapse; a draw stands.
+
+## SoccerBall.Possession
+
+Whether the Soccer event's ball rolls free, is at a Footballer's feet, or is in a keeper's hands.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Loose
+    Loose --> Controlled
+    Loose --> Held
+    Controlled --> Loose
+    Controlled --> Held
+    Held --> Loose
+```
+
+- **Loose**: Flies, bounces and rolls by itself.
+- **Controlled**: At a Footballer's feet: a dribble, or carried back onto the pitch after it went out. A tackle or a push frees it.
+- **Held**: In a keeper's hands after a save or a pick-up, until the keeper plays it. A push knocks it free.
+
 ## Target.Dummy
 
 A target dummy: standing, or down until it respawns.
@@ -1965,17 +2119,20 @@ stateDiagram-v2
 
 ## Weather.Phase
 
-The village's sky: clear, or a thunderstorm that comes and goes by itself
+The village's sky: clear, or a thunderstorm or snow that comes and goes by itself
 
 ```mermaid
 stateDiagram-v2
     [*] --> Clear
     Clear --> Storm
     Storm --> Clear
+    Clear --> Snow
+    Snow --> Clear
 ```
 
-- **Clear**: Counts down every_minutes to the next storm.
-- **Storm**: Lasts lasting_minutes; a lightning strike every strike_seconds; Thundernite can be taken; the client's sky darkens.
+- **Clear**: Counts down every_minutes, then a weather of the table is picked by weight.
+- **Storm**: Lasts its lasting_minutes; a lightning strike every strike_seconds; Thundernite can be taken; the client's sky darkens and rain falls.
+- **Snow**: Lasts its lasting_minutes; no lightning; the client's sky turns a light overcast and snow falls; the Frostbite slice reads it (MineralWorld.Snow).
 
 ## WorldInterest.Relevance
 

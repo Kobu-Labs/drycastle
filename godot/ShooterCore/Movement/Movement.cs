@@ -106,7 +106,7 @@ public struct MoveState
     public bool ProneLatched;
     /// <summary>The Prone key was down last tick (edge detection).</summary>
     public bool ProneKeyDown;
-    /// <summary>Set by the caller each tick: no prone here (in a vehicle). Clears the latch. Deep water is checked in the step itself.</summary>
+    /// <summary>Set by the caller each tick: no prone here (in a vehicle). Clears the latch.</summary>
     public bool ProneBlocked;
     /// <summary>Set by the caller each tick: the ground is too steep to lie on. Clears the latch (auto stand).</summary>
     public bool FloorTooSteep;
@@ -121,6 +121,8 @@ public struct MoveState
     public float WaterSurfaceY;
     /// <summary>Distance (m) from the feet to the shoreline of the deep water under them; set by <see cref="Water.Sample"/> (float.MaxValue unless in deep water).</summary>
     public float ShoreDistance;
+    /// <summary>How far (m) the top of the ice is above the feet, when the feet are in a column of intact ice below the water's surface (a freeze has grown over them); else 0. Set by <see cref="Water.Sample(ref MoveState, Ice.IceSheet?)"/>; the caller sets the body on the ice.</summary>
+    public float IceLift;
     /// <summary>The Jump key was down last tick (edge detection for the hop out of the water).</summary>
     public bool JumpKeyDown;
     /// <summary>A hop out of the water is under way: the body is airborne and not floating until it starts to fall.</summary>
@@ -197,10 +199,10 @@ public static class MovementStep
     static void UpdateStance(ref MoveState s, in MoveInput i, float dt)
     {
         if (WantsSprint(i)) s.ProneLatched = false; // trying to sprint stands up, even with Crouch held
-        // in deep water the body floats upright: no crouch, no prone (the latch is cleared in Step)
+        // in deep water the stances stay (ADR 0023, amended): the feet hang where they do, so a crouch or prone puts the eyes under the surface, to look under the ice
         var goal = WantsSprint(i) ? Stance.Stand
             : s.ProneLatched ? Stance.Prone
-            : i.Has(MoveButtons.Crouch) && s.WaterDepth < WaterConsts.SwimDepth ? Stance.Crouch
+            : i.Has(MoveButtons.Crouch) ? Stance.Crouch
             : Stance.Stand;
         if (goal == s.Stance) { s.StepTo = s.Stance; s.StanceTimer = 0; return; }
 
@@ -233,13 +235,12 @@ public static class MovementStep
     /// <summary>Update stance and velocity from the input; the caller then moves the body by <c>s.Velocity</c>.</summary>
     public static void Step(ref MoveState s, in MoveInput i, float dt)
     {
-        // Prone key: a press toggles the latch. Vehicles (ProneBlocked, set by the caller), deep water and steep ground
-        // take it away. Deep water is decided here, from the water fields, so client prediction and server agree.
+        // Prone key: a press toggles the latch. Vehicles (ProneBlocked, set by the caller) and steep ground take it away.
         var proneKey = i.Has(MoveButtons.Prone);
         if (proneKey && !s.ProneKeyDown) s.ProneLatched = !s.ProneLatched;
         s.ProneKeyDown = proneKey;
         var deepWater = s.WaterDepth >= WaterConsts.SwimDepth; // deeper than wading
-        if (s.ProneBlocked || deepWater || s.FloorTooSteep) s.ProneLatched = false;
+        if (s.ProneBlocked || s.FloorTooSteep) s.ProneLatched = false;
         UpdateStance(ref s, i, dt);
 
         // the jump key: a press (rising edge) hops out of deep water when the bank is near (see below)

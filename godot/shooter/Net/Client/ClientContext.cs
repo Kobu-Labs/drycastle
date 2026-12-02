@@ -117,7 +117,8 @@ public sealed class ClientContext
     public Vector3? PositionOf(ushort id) => id == MyId ? Me?.GlobalPosition : Remotes.TryGetValue(id, out var r) ? r.Node.GlobalPosition : null;
     public bool MenuIsOpen => MenuOpen?.Invoke() == true;
     /// <summary>The interact key is held (not while the mouse is released for a menu).</summary>
-    public bool InteractHeld => Input.MouseMode == Input.MouseModeEnum.Captured && Input.IsActionPressed("interact");
+    public bool InteractHeld => Input.MouseMode == Input.MouseModeEnum.Captured && Input.IsActionPressed(InteractAction);
+    static readonly StringName InteractAction = "interact"; // StringName once: read every frame, a string would be converted each call
 
     /// <summary>
     /// The node under <see cref="World"/> that holds everything this client adds to the persistent world (effects, pools, corpses, crates, turrets, aircraft, missiles,

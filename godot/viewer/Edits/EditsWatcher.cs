@@ -7,6 +7,7 @@ using System.Linq;
 using System.Text;
 using System.Text.Json;
 using System.Threading.Tasks;
+using Drycastle.ShooterCore.Soccer;
 
 namespace Drycastle.Viewer.Edits;
 
@@ -76,7 +77,7 @@ public partial class EditsWatcher : Node
         Dictionary<string, List<string>> Members, Dictionary<string, string> Objects,
         Dictionary<string, string> Patches, Dictionary<string, (double X0, double Y0, double X1, double Y1)> PatchBoxes,
         Dictionary<string, string> PatchTypes, Dictionary<string, string> GroundTypes,
-        string CablesText, List<Drycastle.MapLoader.Objects.CableSpec> Cables);
+        string CablesText, List<Drycastle.MapLoader.Objects.CableSpec> Cables, string PitchesText, IReadOnlyList<Pitch> Pitches);
 
     sealed class Run
     {
@@ -89,7 +90,7 @@ public partial class EditsWatcher : Node
         public Process? Process;
     }
 
-    Snapshot _applied = new("", new(), new(), new(), new(), new(), new(), new(), new(), "", new());
+    Snapshot _applied = new("", new(), new(), new(), new(), new(), new(), new(), new(), "", new(), "", Array.Empty<Pitch>());
     (DateTime mtime, long len) _seen, _parsedStat;
     double _pollT, _stateT;
     bool _dirty;
@@ -110,6 +111,8 @@ public partial class EditsWatcher : Node
             _applied = snap!;
             // cables are drawn by the game from the poles that stand: show the file's, even when the map was exported before them
             if (snap!.CablesText != CablesText(Map.Cables)) Map.SetCables(snap.Cables);
+            // the soccer pitches too: the file wins over the exported soccer_pitch.json
+            if (snap.PitchesText != PitchesText(Map.SoccerPitches)) Map.SetSoccerPitches(snap.Pitches);
         }
         else GD.PushWarning($"edits watcher: initial {EditsPath} unreadable ({err}); starting from empty edits");
         GD.Print($"watching {EditsPath}");
@@ -251,7 +254,10 @@ public partial class EditsWatcher : Node
                         && kv.Value.TryGetProperty("from", out var cf) && cf.ValueKind == JsonValueKind.String
                         && kv.Value.TryGetProperty("to", out var ct) && ct.ValueKind == JsonValueKind.String)
                         cables.Add(new Drycastle.MapLoader.Objects.CableSpec(kv.Name, cf.GetString()!, ct.GetString()!));
-            snap = new Snapshot(text, parcels, groups, members, objects, patches, boxes, patchTypes, groundTypes, CablesText(cables), cables);
+            IReadOnlyList<Pitch> pitches = Array.Empty<Pitch>();
+            if (Map.OriginEpsg5514 is { } org && doc.RootElement.TryGetProperty("soccer_pitches", out var sp))
+                pitches = SoccerPitchFile.FromEdits(sp, org.X, org.Y, Map.GroundHeightOrMean, m => GD.Print($"edits: {m}"));
+            snap = new Snapshot(text, parcels, groups, members, objects, patches, boxes, patchTypes, groundTypes, CablesText(cables), cables, PitchesText(pitches), pitches);
             error = "";
             return true;
         }
@@ -275,12 +281,21 @@ public partial class EditsWatcher : Node
     static string CablesText(IEnumerable<Drycastle.MapLoader.Objects.CableSpec> cables)
         => string.Join(";", cables.OrderBy(c => c.Id, StringComparer.Ordinal).Select(c => $"{c.Id}:{c.From}>{c.To}"));
 
+    /// <summary>Pitches as text, to see whether they changed (the ground height of the centre is the map's own, not the file's).</summary>
+    static string PitchesText(IEnumerable<Pitch> pitches)
+        => string.Join(";", pitches.Select(p => FormattableString.Invariant($"{p.Centre.X:F3},{p.Centre.Z:F3},{p.Yaw:F5},{p.Length},{p.Width},{p.GoalWidth},{p.GoalHeight}")));
+
     /// <summary>
-    /// Cables need no pipeline run: the game strings them between the poles as they stand. Called with every snapshot
-    /// that becomes the applied state; the poles' own moves are followed by MapLoader when it re-instances objects.
+    /// Cables and soccer pitches need no pipeline run: the game strings the cables between the poles as they stand and draws the pitches from their numbers. Called with every
+    /// snapshot that becomes the applied state; the poles' own moves are followed by MapLoader when it re-instances objects.
     /// </summary>
-    void ApplyCables(Snapshot snap)
+    void ApplyDrawn(Snapshot snap)
     {
+        if (snap.PitchesText != _applied.PitchesText)
+        {
+            Map.SetSoccerPitches(snap.Pitches);
+            GD.Print($"soccer pitches redrawn: {snap.Pitches.Count}");
+        }
         if (snap.CablesText == _applied.CablesText) return;
         Map.SetCables(snap.Cables);
     }
@@ -415,7 +430,7 @@ public partial class EditsWatcher : Node
         if (!ObjectsOnly(_applied, snap, Map.Parcels.ContainsKey)) return false;
         var t0 = Stopwatch.StartNew();
         var (removed, changed) = ObjectDiff(_applied, snap);
-        if (removed.Count == 0 && changed.Count == 0) { _seen = _parsedStat; _dirty = false; ApplyCables(snap); _applied = snap; return true; }
+        if (removed.Count == 0 && changed.Count == 0) { _seen = _parsedStat; _dirty = false; ApplyDrawn(snap); _applied = snap; return true; }
         List<Drycastle.MapLoader.Objects.PlacedObject> objects;
         // on failure _applied stays as it was and the caller falls through to the parcel-run path
         try { objects = ReadObjects(snap.Text, changed, origin); }
@@ -423,7 +438,7 @@ public partial class EditsWatcher : Node
         _seen = _parsedStat; // the stat taken before the file was read, so a write in between is seen by the poll
         _dirty = false;
         Map.ApplyObjectChanges(removed, objects);
-        ApplyCables(snap);
+        ApplyDrawn(snap);
         _applied = snap;
         InstantCount++;
         LastInstantMs = t0.Elapsed.TotalMilliseconds;
@@ -484,7 +499,7 @@ public partial class EditsWatcher : Node
         var patchIds = PatchDiff(_applied, snap!).ToList();
         if (known.Count == 0 && patchIds.Count == 0)
         {
-            ApplyCables(snap!);
+            ApplyDrawn(snap!);
             _applied = snap!;
             return;
         }
@@ -621,7 +636,7 @@ public partial class EditsWatcher : Node
                 return;
             }
             LastPatchesReplaced = patches?.Replaced ?? Array.Empty<string>();
-            ApplyCables(run.Snap);
+            ApplyDrawn(run.Snap);
             _applied = run.Snap;
             var ms = Time.GetTicksMsec() - (ulong)run.DetectedMs;
             AppliedCount++;

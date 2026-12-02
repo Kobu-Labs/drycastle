@@ -14,12 +14,14 @@ public sealed record DestructionConfig : IVersioned
     /// <summary>Off: no house is ever carved (the server sends no ops).</summary>
     public bool Enabled { get; init; } = true;
     public CarveSection Carve { get; init; } = new();
-    /// <summary>Keyed by <see cref="CellMaterial"/> in snake_case (foundation, floor, wall, partition, ceiling, roof; brick, stone, concrete for the fence walls).</summary>
+    /// <summary>Keyed by <see cref="CellMaterial"/> in snake_case (foundation, floor, wall, partition, ceiling, roof; brick, stone, concrete for the fence walls; ice for the ice sheet, optional).</summary>
     public Dictionary<string, MaterialDef> Materials { get; init; } = DefaultMaterials();
     public SupportSection Support { get; init; } = new();
     public FractureConfig Fracture { get; init; } = new();
     public DebrisConfig Debris { get; init; } = new();
     public RamConfig Ram { get; init; } = new();
+    /// <summary>The ice sheet's timing (docs/ice.md); its strength is <c>materials.ice</c>.</summary>
+    public IceSection Ice { get; init; } = new();
 
     int[] _resist = [], _weight = [], _strength = [], _span = [];
 
@@ -56,6 +58,7 @@ public sealed record DestructionConfig : IVersioned
         ["brick"] = new() { Resist = 2.6f, Weight = 4, Strength = 1500 }, // the fence walls (docs/fence-destruction.md F4)
         ["stone"] = new() { Resist = 3.2f, Weight = 5, Strength = 2000 },
         ["concrete"] = new() { Resist = 2.0f, Weight = 4, Strength = 1500 },
+        ["ice"] = new() { Resist = 0.8f, Weight = 0, Strength = 0 }, // floats: no weight or load (docs/ice.md)
     };
 
     DestructionConfig Validate()
@@ -76,7 +79,11 @@ public sealed record DestructionConfig : IVersioned
         {
             if (m == CellMaterial.Air) continue;
             var key = MaterialKey(m);
-            if (!Materials.TryGetValue(key, out var d)) throw new DataFileException($"{f}: materials.{key} is missing");
+            if (!Materials.TryGetValue(key, out var d))
+            {
+                if (m != CellMaterial.Ice) throw new DataFileException($"{f}: materials.{key} is missing");
+                d = DefaultMaterials()[key]; // a file from before the ice sheet
+            }
             if (!(d.Resist >= 0) || d.Resist > 64) throw new DataFileException($"{f}: materials.{key}.resist must be 0..64");
             if (d.Weight < 0 || d.Strength < 0 || d.Span < 0) throw new DataFileException($"{f}: materials.{key} weight, strength and span must not be negative");
             _resist[(int)m] = m == CellMaterial.Foundation ? 0 : (int)MathF.Round(d.Resist * 16);
@@ -93,6 +100,9 @@ public sealed record DestructionConfig : IVersioned
             throw new DataFileException($"{f}: debris numbers must not be negative");
         if (!(Ram.MinSpeed > 0) || !(Ram.MomentumPerCell > 0) || !(Ram.DentMaxM >= 0) || !(Ram.MarginM >= 0) || !(Ram.ProbeM > 0) || !(Ram.DepthM > 0))
             throw new DataFileException($"{f}: ram numbers must be positive (dent_max_m and margin_m may be 0)");
+        if (!(Ice.FreezeStepS > 0) || !(Ice.FreezeNoiseS >= 0) || !(Ice.FreezeMaxS > 0) || Ice.FreezeMaxS > 6000 || Ice.FreezeSeedsPerTile < 1
+            || !(Ice.ThawStepS > 0) || !(Ice.ThawNoiseS >= 0) || !(Ice.ThawMaxS > 0) || Ice.ThawMaxS > 6000 || Ice.ThawSeedsPerTile < 1 || !(Ice.BulletRadiusM >= 0))
+            throw new DataFileException($"{f}: ice: freeze_step_s and thaw_step_s must be positive, freeze_max_s and thaw_max_s 0..6000, the noises and bullet_radius_m not negative, the seeds per tile at least 1");
         return this;
     }
 }
@@ -157,6 +167,29 @@ public sealed record RamConfig
     public float ProbeM { get; init; } = 0.5f;
     /// <summary>The hole's sphere is centred half this past the wall's face (metres): the wall is cut through at least this deep.</summary>
     public float DepthM { get; init; } = 0.6f;
+}
+
+/// <summary>house_destruction.json <c>ice</c>: the ice sheet's clocks (docs/ice.md). Freeze and thaw times are read in 0.1 s ticks (<c>IcePlan</c>).</summary>
+public sealed record IceSection
+{
+    /// <summary>Seed cells each tile picks for the freeze (besides the shore cells): water cells that freeze first.</summary>
+    public int FreezeSeedsPerTile { get; init; } = 24;
+    /// <summary>Seconds the freeze takes per cell of distance to the nearest seed, shore cell or standing ice.</summary>
+    public float FreezeStepS { get; init; } = 1;
+    /// <summary>A cell freezes up to this many seconds later than its distance says (per-cell noise).</summary>
+    public float FreezeNoiseS { get; init; } = 2;
+    /// <summary>No cell freezes later than this after the freeze starts (the whole freeze takes 60 to 90 s on the village).</summary>
+    public float FreezeMaxS { get; init; } = 90;
+    /// <summary>Radius of the hole a bullet makes in the ice (m); about one cell.</summary>
+    public float BulletRadiusM { get; init; } = 0.3f;
+    /// <summary>Seed cells each tile picks for the thaw (besides every removed cell).</summary>
+    public int ThawSeedsPerTile { get; init; } = 24;
+    /// <summary>Seconds the thaw takes per cell of distance to the nearest seed.</summary>
+    public float ThawStepS { get; init; } = 3;
+    /// <summary>A cell melts up to this many seconds later than its distance says (per-cell noise).</summary>
+    public float ThawNoiseS { get; init; } = 4;
+    /// <summary>No cell melts later than this after the thaw starts (the whole thaw takes 3 to 5 minutes).</summary>
+    public float ThawMaxS { get; init; } = 290;
 }
 
 /// <summary>The rubble of fallen pieces (D8): sink away, or stay as frozen piles for the round.</summary>

@@ -286,11 +286,11 @@ public class StanceTests
     public void HudNamesEachStance(Stance stance, string key) => Assert.Equal(key, HudLogic.StanceKey(stance));
 
     [Fact]
-    public void DeepWaterTakesProneAwayButWadingKeepsIt()
+    public void DeepWaterAndWadingKeepProne()
     {
         var deep = new MoveState { OnFloor = true, ProneLatched = true, WaterDepth = WaterConsts.SwimDepth + 0.5f, WaterSurfaceY = 2f, Position = new Vector3(0, 1f, 0) };
         MovementStep.Step(ref deep, new MoveInput { SpeedScale = 1 }, Dt);
-        Assert.False(deep.ProneLatched);
+        Assert.True(deep.ProneLatched);
 
         var shallow = new MoveState { OnFloor = true, ProneLatched = true, WaterDepth = 0.5f, WaterSurfaceY = 2f, Position = new Vector3(0, 1.5f, 0) };
         MovementStep.Step(ref shallow, new MoveInput { SpeedScale = 1 }, Dt);
@@ -298,11 +298,20 @@ public class StanceTests
     }
 
     [Fact]
-    public void ProneKeyPressInDeepWaterDoesNotLatch()
+    public void ProneKeyPressInDeepWaterLatches()
     {
         var s = new MoveState { OnFloor = true, WaterDepth = WaterConsts.SwimDepth + 0.5f, WaterSurfaceY = 2f, Position = new Vector3(0, 1f, 0) };
         MovementStep.Step(ref s, new MoveInput { Buttons = MoveButtons.Prone, SpeedScale = 1 }, Dt);
-        Assert.False(s.ProneLatched);
+        Assert.True(s.ProneLatched);
+    }
+
+    [Fact]
+    public void CrouchInDeepWaterPutsTheEyesUnderTheSurface()
+    {
+        var s = new MoveState { WaterDepth = WaterConsts.SwimDepth + 0.5f, WaterSurfaceY = 2f, Position = new Vector3(0, 2f - MovementStep.SwimFeetBelowSurface, 0) };
+        for (var k = 0; k < 120; k++) MovementStep.Step(ref s, new MoveInput { Buttons = MoveButtons.Crouch, SpeedScale = 1 }, Dt);
+        Assert.Equal(Stance.Crouch, s.Stance);
+        Assert.True(s.Position.Y + MovementStep.EyeHeight(s.Stance) < s.WaterSurfaceY);
     }
 
     [Fact]

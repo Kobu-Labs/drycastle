@@ -1,5 +1,6 @@
 using Godot;
 using Drycastle.Shooter.Buildings.Destruction;
+using Drycastle.Shooter.Ice;
 using Drycastle.ShooterCore.Buildings.Destruction;
 using Drycastle.ShooterCore.Net;
 
@@ -25,6 +26,12 @@ public sealed class HousesClient
 
     public void OnEvent(EventKind kind, byte[] payload)
     {
+        if (IceWorldNode.Current is { } ice && ice.Accepts(kind, payload)) // the ice sheet's: 36-38, and the carves and cells of its tiles' grid indexes
+        {
+            ice.RequestResync = _resync;
+            ice.OnEvent(kind, payload);
+            return;
+        }
         if (kind is not (EventKind.HouseCarve or EventKind.HouseCells or EventKind.HouseSettings) || HouseWorldNode.Current is not { } houses) return;
         Wire(houses);
         switch (kind)
@@ -56,6 +63,7 @@ public sealed class HousesClient
     /// <summary>Leaving the server: the houses whole again and the debris gone (the next server sends its own state).</summary>
     public void Teardown()
     {
+        IceWorldNode.Current?.Reset();
         if (HouseWorldNode.Current is not { } houses) return;
         houses.ResetAll();
         houses.Debris = null; // freed with Owned

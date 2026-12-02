@@ -1,6 +1,8 @@
 using Godot;
+using Drycastle.MapLoader.Waters;
 using Drycastle.Shooter.Audio;
 using Drycastle.Shooter.Effects;
+using Drycastle.ShooterCore.Waters;
 
 namespace Drycastle.Shooter.Crystals;
 
@@ -8,10 +10,14 @@ namespace Drycastle.Shooter.Crystals;
 /// A fantasy crystal (crystals.md): the pack's crystal rock (<c>SM_Prop_Crystal_Rock_A_01</c>, about 0.73 x 1.15 x 0.88 m) re-dressed with its own material, light, particles, props and sound.
 /// Pure client look, nothing on the wire. One subclass per crystal; <see cref="Build"/> makes the nodes once, <see cref="OnApply"/> pushes the tunables of data/crystals.json (called again whenever the file
 /// changes in the lab), <see cref="Tick"/> runs every frame. The node's origin is the middle of the base on the ground.
+/// A crystal that is not drawn (Visible false, or under a hidden parent: Holystone and Frostbite while inactive, Thundernite without a storm) is paused here for every crystal: no <see cref="Tick"/>, its
+/// particle emitters stopped, its loop released; it picks up again when shown. A crystal whose node lies on the bed of a water body (<see cref="SetWater"/>) is drawn under the water (see there).
 /// </summary>
 public abstract partial class CrystalFx : Node3D
 {
-    public static readonly string[] Ids = { "pheonixite", "thundernite", "smetiskomite", "rosaline", "frostbite", "futbalitrine", "povodnovite", "kulturite", "bloodstone", "magmorite", "venomite", "zombite", "nazium", "holystone", "brothers_stone", "senin", "dubovite", "hovnovite", "micin", "marihuanite" };
+    /// <summary>The crystal shader's glow, for a <see cref="Tick"/> that sets it every frame (a StringName once, not a string converted each call).</summary>
+    protected static readonly StringName GlowParam = "glow";
+    public static readonly string[] Ids = { "pheonixite", "thundernite", "smetiskomite", "rosaline", "frostbite", "futbalitrine", "povodnovite", "kulturite", "bloodstone", "magmorite", "venomite", "zombite", "nazium", "holystone", "brothers_stone", "senin", "dubovite", "hovnovite", "micin", "marihuanite", "emerald", "sapphire", "opal", "agate", "diamond", "labradorite" };
 
     public abstract string Id { get; }
 
@@ -29,6 +35,16 @@ public abstract partial class CrystalFx : Node3D
     LoopVoice? _loop;
     string _loopId = "";
     float _loopDb;
+    /// <summary>Not drawn: the crystal does no per-frame work.</summary>
+    bool _paused;
+    /// <summary>The emitters that were running when it was hidden, to run again when it is shown.</summary>
+    readonly List<CpuParticles3D> _resume = new();
+
+    /// <summary>World height of the surface of the water body over the node, or null on dry ground (<see cref="SetWater"/>).</summary>
+    float? _waterY;
+    readonly List<Light3D> _lights = new();
+    /// <summary>The energy each light had when we last dimmed it (to see whether the crystal wrote a new one since).</summary>
+    readonly Dictionary<Light3D, float> _dimmed = new();
 
     public static CrystalFx? Make(string id) => id switch
     {
@@ -52,6 +68,7 @@ public abstract partial class CrystalFx : Node3D
         "hovnovite" => new HovnoviteFx(),
         "micin" => new MicinFx(),
         "marihuanite" => new MarihuaniteFx(),
+        "emerald" or "sapphire" or "opal" or "agate" or "diamond" or "labradorite" => new GemFx { Gem = id },
         _ => null,
     };
 
@@ -65,12 +82,44 @@ public abstract partial class CrystalFx : Node3D
         Box = new Aabb(MeshBox.Position + Lift, MeshBox.Size);
         Build();
         Apply(CrystalData.Get(Id));
+        VisibilityChanged += SyncPause;
+        SyncPause();
     }
 
     public void Apply(CrystalParams p)
     {
         P = p;
         OnApply();
+        if (_waterY != null) ApplyWater();
+    }
+
+    /// <summary>Stops everything that costs per frame while the crystal is not drawn, and starts it again when it is (a hidden Node3D still gets _Process, and its looping sound still plays).</summary>
+    void SyncPause()
+    {
+        var hidden = !IsVisibleInTree();
+        if (hidden == _paused) return;
+        _paused = hidden;
+        SetProcess(!hidden);
+        if (hidden)
+        {
+            _loop?.Release(); // the voice goes; _loopId stays, so showing it again brings the sound back
+            _loop = null;
+            _resume.Clear();
+            foreach (var p in Emitters(this)) if (p.Emitting) { _resume.Add(p); p.Emitting = false; }
+            return;
+        }
+        foreach (var p in _resume) ParticleFx.Run(p, true);
+        _resume.Clear();
+        if (_loopId != "" && _loop == null && Sfx.Instance != null) _loop = Sfx.Loop(_loopId, GlobalPosition);
+    }
+
+    static IEnumerable<CpuParticles3D> Emitters(Node n)
+    {
+        foreach (var c in n.GetChildren())
+        {
+            if (c is CpuParticles3D p) yield return p;
+            foreach (var d in Emitters(c)) yield return d;
+        }
     }
 
     protected abstract void Build();
@@ -81,6 +130,7 @@ public abstract partial class CrystalFx : Node3D
     {
         Time += delta;
         Tick(delta);
+        if (_waterY is { } sy) DimLights(sy);
         _loop?.Update(GlobalPosition + Box.GetCenter(), 1f, _loopDb);
     }
 
@@ -266,7 +316,103 @@ public abstract partial class CrystalFx : Node3D
         _loop?.Release();
         _loop = null;
         _loopId = id;
-        if (id != "" && Sfx.Instance != null) _loop = Sfx.Loop(id, GlobalPosition);
+        if (id != "" && Sfx.Instance != null && !_paused) _loop = Sfx.Loop(id, GlobalPosition);
+    }
+
+    // ---- under water: the node lies on the bed of a pond, a lake, a river (Frostbite on the bed of A-0007, #515) ----
+    // The water is a translucent skin that writes no depth and is drawn at WaterSurfaces.RenderPriority; a blended thing of the crystal (the quartz, particles, glints, icicles) at priority 0 was drawn
+    // over it, whole, so the crystal and its effects shone through the water. Under water they are drawn before it instead, so the water blends over them and tints and dims them with its own depth
+    // colour. What is above the surface is not under it: lights end before it and dim with the depth (Submersion), particles are not emitted above it, and a glint on a facet above it is not shown.
+
+    /// <summary>The blended things of a crystal under water are drawn just before the water.</summary>
+    public const int UnderWaterPriority = WaterSurfaces.RenderPriority - 1;
+
+    /// <summary>The crystal's node lies under a water body whose surface is at <paramref name="surfaceY"/> (world y, above the node); call once the node is in the tree. Null: dry.</summary>
+    public void SetWater(float? surfaceY)
+    {
+        _waterY = surfaceY;
+        if (_waterY != null) ApplyWater();
+    }
+
+    /// <summary>Whether a point of this crystal (this node's space) is above the water surface, where a water-bound effect must not show. False on dry ground.</summary>
+    protected bool AboveWater(Vector3 local) => _waterY is { } y && ToGlobal(local).Y > y;
+
+    void ApplyWater()
+    {
+        if (_waterY is not { } sy || !IsInsideTree()) return;
+        _lights.Clear();
+        Settle(this, sy);
+    }
+
+    /// <summary>One pass over what the crystal made: blended materials before the water, lights noted, particle emitters kept under the surface.</summary>
+    void Settle(Node n, float sy)
+    {
+        foreach (var c in n.GetChildren())
+        {
+            switch (c)
+            {
+                case Light3D l: _lights.Add(l); break;
+                case CpuParticles3D p: KeepUnder(p, sy); Order(p); break;
+                case GeometryInstance3D g: Order(g); break;
+            }
+            Settle(c, sy);
+        }
+    }
+
+    /// <summary>The materials this crystal made for the node (never a shared mesh's own) drawn before the water.</summary>
+    static void Order(GeometryInstance3D g)
+    {
+        if (g.MaterialOverride is { } m) m.RenderPriority = UnderWaterPriority;
+        if (g is MeshInstance3D mi)
+            for (var i = 0; i < mi.GetSurfaceOverrideMaterialCount(); i++)
+                if (mi.GetSurfaceOverrideMaterial(i) is { } s) s.RenderPriority = UnderWaterPriority;
+        var mesh = g is CpuParticles3D cp ? cp.Mesh : (g as MeshInstance3D)?.Mesh;
+        if (mesh is PrimitiveMesh { Material: { } pm }) pm.RenderPriority = UnderWaterPriority;
+    }
+
+    /// <summary>An emitter under water: the volume it spawns in is cut to what fits under the surface, and a particle that would rise through it lives only until it reaches it.</summary>
+    void KeepUnder(CpuParticles3D p, float sy)
+    {
+        if (!p.Emitting && !p.Visible) return;
+        var half = p.Mesh is { } mesh ? mesh.GetAabb().Size.Y * 0.5f * p.ScaleAmountMax * (p.ScaleAmountCurve?.MaxValue ?? 1f) : 0f;
+        var y = p.GlobalPosition.Y;
+        var fit = p.EmissionShape switch
+        {
+            CpuParticles3D.EmissionShapeEnum.Sphere => p.EmissionSphereRadius,
+            CpuParticles3D.EmissionShapeEnum.Box => p.EmissionBoxExtents.Y,
+            _ => 0f,
+        };
+        var room = Submersion.FitExtent(fit, y, half, sy);
+        if (room < 0f) { ParticleFx.Run(p, false); p.Visible = false; return; }
+        if (p.EmissionShape == CpuParticles3D.EmissionShapeEnum.Sphere) p.EmissionSphereRadius = Math.Max(room, 0.001f);
+        else if (p.EmissionShape == CpuParticles3D.EmissionShapeEnum.Box) p.EmissionBoxExtents = new Vector3(p.EmissionBoxExtents.X, room, p.EmissionBoxExtents.Z);
+        // the fastest it can go up: its speed along the cone of the spread that points highest
+        var d = p.Direction.Normalized();
+        var angleToUp = Mathf.Acos(Mathf.Clamp(d.Y, -1f, 1f));
+        var up = p.InitialVelocityMax * Mathf.Max(0f, Mathf.Cos(Mathf.Max(0f, angleToUp - Mathf.DegToRad(p.Spread))));
+        var life = (float)p.Lifetime;
+        var allowed = Submersion.MaxLifetime(life, y + room, up, p.Gravity.Y, half, sy);
+        if (allowed >= life) return;
+        if (allowed < 0.2f) { ParticleFx.Run(p, false); p.Visible = false; return; }
+        ParticleFx.SetAmount(p, Math.Max(1, (int)(p.Amount * allowed / life))); // the same density: fewer in the shorter time
+        p.Lifetime = allowed;
+    }
+
+    /// <summary>Every light of the crystal under the surface: its range ends before the surface and its energy dies with the depth. Whatever the crystal writes to a light is dimmed once.</summary>
+    void DimLights(float sy)
+    {
+        foreach (var l in _lights)
+        {
+            if (!IsInstanceValid(l)) continue;
+            var y = l.GlobalPosition.Y;
+            if (y >= sy) continue;
+            if (l is OmniLight3D o) { var r = Submersion.LightRange(o.OmniRange, y, sy); if (r < o.OmniRange) o.OmniRange = r; }
+            var e = l.LightEnergy;
+            if (_dimmed.TryGetValue(l, out var done) && e == done) continue;
+            e *= Submersion.LightScale(y, sy);
+            l.LightEnergy = e;
+            _dimmed[l] = l.LightEnergy;
+        }
     }
 
     /// <summary>A quiet one-shot at a point of this crystal (an id of sounds.json, "" = none).</summary>

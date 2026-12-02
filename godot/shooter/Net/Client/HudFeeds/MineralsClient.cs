@@ -2,6 +2,7 @@ using Godot;
 using Drycastle.Shooter.Audio;
 using Drycastle.Shooter.Crystals;
 using Drycastle.Shooter.Menu;
+using Drycastle.Shooter.Net.Client.Gear;
 using Drycastle.Shooter.Wildlife;
 using Drycastle.ShooterCore.Hud;
 using Drycastle.ShooterCore.Mining;
@@ -27,6 +28,7 @@ public sealed class MineralsClient
     const string FoundSound = "mineral.found";
 
     readonly ClientContext _ctx;
+    readonly InteractTargets _targets;
     readonly Dictionary<byte, NodeView> _nodes = new();
     /// <summary>The player's finds as the server last said (mineral id to the place among its finders).</summary>
     IReadOnlyDictionary<string, int> _ranks = new Dictionary<string, int>();
@@ -34,7 +36,11 @@ public sealed class MineralsClient
     byte? _near;
     InteractHold _hold;
 
-    public MineralsClient(ClientContext ctx) { _ctx = ctx; }
+    internal MineralsClient(ClientContext ctx, InteractTargets targets)
+    {
+        _ctx = ctx; _targets = targets;
+        targets.MineralHasKey = () => _near != null || _hold.Sent; // sent: the key stays the mineral's until released, or the same hold would take a corpse's weapon
+    }
 
     /// <summary>How full the hold ring is for a node (0 when not holding on one).</summary>
     public float HoldFraction => _hold.Held > 0 && _near != null ? (float)Math.Min(1.0, _hold.Held / MineralRules.HoldSeconds) : 0f;
@@ -73,6 +79,8 @@ public sealed class MineralsClient
                 v.Visual.Name = $"MineralNode{node.Id}";
                 v.Visual.Position = new Vector3(node.Position.X, node.Position.Y, node.Position.Z);
                 _ctx.Owned.AddChild(v.Visual);
+                // a node on the bed of a pond or lake is drawn under its water, and its effects stop at the surface (CrystalFx.SetWater)
+                if (v.Visual is CrystalFx crystal && _ctx.Water.BodyAt(node.Position.X, node.Position.Z) is { } body && body.SurfaceY > node.Position.Y + 0.02f) crystal.SetWater(body.SurfaceY);
                 _nodes[node.Id] = v;
             }
             v.Active = active;
@@ -80,12 +88,12 @@ public sealed class MineralsClient
     }
 
     /// <summary>
-    /// The crystal of a fantasy mineral is the crystal lab's <see cref="CrystalFx"/> (the pack's crystal rock, re-dressed; without the private pack it builds its own stand-in rock). A real-life stone has no
-    /// effects yet and gets the plain stand-in: a cluster of emissive prisms on a stone.
+    /// The crystal of a fantasy mineral is the crystal lab's <see cref="CrystalFx"/> (the pack's crystal rock, re-dressed; without the private pack it builds its own stand-in rock); so is that of a real-life
+    /// stone that is placed (<see cref="GemFx"/>). The other real-life stones get the plain stand-in: a cluster of emissive prisms on a stone.
     /// </summary>
     static Node3D MakeVisual(string mineralId)
     {
-        if (CrystalFx.Make(mineralId) is { } fx) return fx; // the crystal lab's model and effects (fantasy minerals); the real-life stones have none yet
+        if (CrystalFx.Make(mineralId) is { } fx) return fx; // the crystal lab's model and effects (fantasy minerals and the placed real-life stones)
         var root = new Node3D();
         root.AddChild(new MeshInstance3D
         {
@@ -114,10 +122,10 @@ public sealed class MineralsClient
     public void Render()
     {
         // Thundernite is storm-glass: it is there only while a storm makes it active, and holds its small cloud up for as long
-        // Holystone likewise is there only while a peaceful Mass makes it active
+        // Holystone likewise is there only while a peaceful Mass makes it active, and Frostbite while it snows
         foreach (var v in _nodes.Values)
             if (v.Visual is ThundernitFx thundernite) { thundernite.Present = v.Active; thundernite.CloudForce = 1; }
-            else if (v.Visual is HolystoneFx) v.Visual.Visible = v.Active;
+            else if (v.Visual is HolystoneFx or FrostbiteFx) v.Visual.Visible = v.Active;
         _near = null;
         if (_nodes.Count == 0 || _ctx.Me == null || _ctx.Dead || _ctx.Driving) return;
         var at = _ctx.Me.GlobalPosition;
@@ -127,6 +135,7 @@ public sealed class MineralsClient
             if (!v.Active || _ranks.ContainsKey(v.Node.MineralId)) continue;
             var p = v.Visual.GlobalPosition;
             if (Mathf.Abs(p.Y - at.Y) > MineralRules.ReachUpDownMetres) continue;
+            if (_ctx.Water.UnderIce(new System.Numerics.Vector3(p.X, p.Y, p.Z), MineralRules.UnderIceRadiusM)) continue; // the server would refuse: break the ice first
             var d = new Vector2(p.X - at.X, p.Z - at.Z).Length();
             if (d <= best) { _near = id; best = d; }
         }
@@ -135,15 +144,17 @@ public sealed class MineralsClient
     /// <summary>The prompt for the node in reach while the key is not held (the ring carries the hold); null otherwise.</summary>
     public string? Prompt()
     {
-        if (_near is not { } id || _hold.Held > 0 || !_nodes.TryGetValue(id, out var v)) return null;
+        if (_near is not { } id || _targets.Owner != InteractOwner.Mineral || _hold.Held > 0 || !_nodes.TryGetValue(id, out var v)) return null;
         return Strings.F("hud.mineral.hold", InputBindings.Name("interact"), Minerals.Find(v.Node.MineralId)?.Name ?? v.Node.MineralId);
     }
+
+    static readonly StringName InteractAction = "interact"; // StringName once: read every tick, a string would be converted each call
 
     /// <summary>Runs on the input tick: the hold of the interact key at the node in reach; completed, it sends the pick once.</summary>
     public void Tick(double dt)
     {
-        var use = Input.MouseMode == Input.MouseModeEnum.Captured && Input.IsActionPressed("interact");
-        if (_hold.Tick(use, _near != null, dt, MineralRules.HoldSeconds) && _near is { } id)
+        var use = Input.MouseMode == Input.MouseModeEnum.Captured && Input.IsActionPressed(InteractAction);
+        if (_hold.Tick(use, _near != null && _targets.Owner == InteractOwner.Mineral, dt, MineralRules.HoldSeconds) && _near is { } id)
             _ctx.Send(EventKind.MineralPick, MineralRules.EncodePick(id));
     }
 }

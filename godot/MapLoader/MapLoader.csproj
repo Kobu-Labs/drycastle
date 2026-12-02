@@ -12,6 +12,10 @@
     <EmbeddedResource Include="Waters/water_surface.gdshader" LogicalName="water_surface.gdshader" />
     <!-- The tree cut (pack trees, #287): the baked props material, the pack tree material and the code they share. -->
     <EmbeddedResource Include="Shaders/tree_cut.gdshaderinc" LogicalName="tree_cut.gdshaderinc" />
+    <EmbeddedResource Include="Shaders/snow_cover.gdshaderinc" LogicalName="snow_cover.gdshaderinc" />
+    <EmbeddedResource Include="Shaders/flat_map.gdshader" LogicalName="flat_map.gdshader" />
+    <EmbeddedResource Include="Shaders/ground_tex_map.gdshader" LogicalName="ground_tex_map.gdshader" />
+    <EmbeddedResource Include="Shaders/road_map.gdshader" LogicalName="road_map.gdshader" />
     <EmbeddedResource Include="Shaders/props_tree_cut.gdshader" LogicalName="props_tree_cut.gdshader" />
     <EmbeddedResource Include="Shaders/pack_tree.gdshader" LogicalName="pack_tree.gdshader" />
     <EmbeddedResource Include="Shaders/crop_plant.gdshader" LogicalName="crop_plant.gdshader" />

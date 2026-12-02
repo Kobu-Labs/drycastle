@@ -106,7 +106,7 @@ public enum PickUpResult : byte { Ok, Gone, OutOfReach, BadSlot, WrongKind, Alre
 /// A killed player's body on the ground. It carries one weapon (weapons.json index) and its remaining rounds (magazine
 /// plus reserve, capped at 255 on the wire). The state is replicated as <see cref="WorldState"/>: the weapon in
 /// <see cref="WorldState.State"/> and the rounds in <see cref="WorldState.Hp"/> (corpses have no hit points).
-/// Corpses take no damage. They despawn after <see cref="CorpseRules.LifetimeSeconds"/>.
+/// Corpses take no damage. They despawn after <see cref="CorpseRules.LifetimeSeconds"/>, but not while they lie in a bunker (<see cref="Bunker"/>).
 /// <para>
 /// A corpse can also carry <see cref="Items"/>, up to <see cref="ItemRules.MaxCarried"/> (all its player wore and bagged, ADR 0018):
 /// not in the world state, but announced by <see cref="EventKind.CorpseItems"/>. They live and die with the corpse.
@@ -160,9 +160,14 @@ public sealed class Corpse : IWorldEntity
     /// <summary>The first item the corpse carries, or null: what the single-row chooser and the prompt name.</summary>
     public ItemStack? Item => _items.Count > 0 ? _items[0] : null;
 
+    /// <summary>Whether a player killed it (not a suicide, a fall or the Respawn action): only such a body counts for Nazium (<see cref="Mining.MineralRules.NaziumCorpses"/>).</summary>
+    public bool FromKill { get; init; }
+    /// <summary>The bunker it lies at rest in (<see cref="CorpseBook.TrackBunkers"/>), or null. In a bunker it does not expire and the corpse cap does not take it.</summary>
+    public string? Bunker { get; set; }
+
     public void Tick(float dt)
     {
-        if (_life.Tick(dt, _lifetime)) Ended = WorldDespawnReason.Expired;
+        if (Bunker == null && _life.Tick(dt, _lifetime)) Ended = WorldDespawnReason.Expired;
     }
 
     public void OnDamage(float amount, ushort attacker) { }
@@ -260,7 +265,36 @@ public sealed class CorpseBook
 
     static bool IsBale(Corpse c) => HarvesterRules.IsBale(c.Owner);
 
+    /// <summary>The most corpses that lie in one bunker, a safety net: past it the oldest goes, one that is no kill first.</summary>
+    public const int MaxPerBunker = 20;
+
+    /// <summary>Whether the corpse cap passes over it: a bale, or a corpse in a bunker.</summary>
+    static bool Uncapped(Corpse c) => IsBale(c) || c.Bunker != null;
+
+    /// <summary>Notes which bunker each corpse at rest lies in (<paramref name="bunkerAt"/>, null in none), and holds <see cref="MaxPerBunker"/>. True when one came to lie in a bunker.</summary>
+    public bool TrackBunkers(Func<Vector3, string?> bunkerAt)
+    {
+        var came = false;
+        foreach (var (_, c) in _order)
+        {
+            var bunker = c.Seated || c.Airborne || c.Rolling || IsBale(c) ? null : bunkerAt(c.Position);
+            came |= bunker != null && bunker != c.Bunker;
+            c.Bunker = bunker;
+        }
+        if (!came) return false;
+        foreach (var over in _order.Where(x => x.Body.Bunker != null).GroupBy(x => x.Body.Bunker).Where(g => g.Count() > MaxPerBunker).ToList())
+            foreach (var (id, _) in over.OrderBy(x => x.Body.FromKill).Take(over.Count() - MaxPerBunker).ToList()) // a stable sort: oldest first among equals
+                _world.Despawn(id, WorldDespawnReason.Removed);
+        return true;
+    }
+
+    /// <summary>The bunkers with at least <paramref name="kills"/> corpses from kills in them, each with where the newest of them lies.</summary>
+    public IEnumerable<(string Bunker, Vector3 At)> BunkersWithKills(int kills) =>
+        _order.Where(x => x.Body is { FromKill: true, Bunker: not null }).GroupBy(x => x.Body.Bunker!).Where(g => g.Count() >= kills).Select(g => (g.Key, g.Last().Body.Position));
+
     int BaleCount => _order.Count(x => IsBale(x.Body));
+
+    int UncappedCount => _order.Count(x => Uncapped(x.Body));
 
     /// <summary>Everything the cap counts: the corpses and the ground items.</summary>
     public int Count => _order.Count + _ground.Count;
@@ -296,10 +330,10 @@ public sealed class CorpseBook
     /// </summary>
     void MakeRoom()
     {
-        while (Count - BaleCount >= CorpseRules.MaxCorpses) // a harvester's bale is no corpse to the cap (#331): it stays until the round ends, it is burnt, or the bale cap below
+        while (Count - UncappedCount >= CorpseRules.MaxCorpses) // a harvester's bale is no corpse to the cap (#331): it stays until the round ends, it is burnt, or the bale cap below; a corpse in a bunker stays until the round ends
         {
-            var plain = _order.Where(x => x.Body.Items.Count == 0 && !IsBale(x.Body)).Select(x => (ushort?)x.Id).OrderBy(id => _born.GetValueOrDefault(id!.Value)).FirstOrDefault();
-            var victim = plain ?? _born.Where(kv => !_order.Any(x => x.Id == kv.Key && IsBale(x.Body))).OrderBy(kv => kv.Value).Select(kv => (ushort?)kv.Key).FirstOrDefault();
+            var plain = _order.Where(x => x.Body.Items.Count == 0 && !Uncapped(x.Body)).Select(x => (ushort?)x.Id).OrderBy(id => _born.GetValueOrDefault(id!.Value)).FirstOrDefault();
+            var victim = plain ?? _born.Where(kv => !_order.Any(x => x.Id == kv.Key && Uncapped(x.Body))).OrderBy(kv => kv.Value).Select(kv => (ushort?)kv.Key).FirstOrDefault();
             if (victim is not { } id) return;
             if (!_world.Despawn(id, WorldDespawnReason.Removed)) { _order.RemoveAll(x => x.Id == id); _ground.RemoveAll(x => x.Id == id); _born.Remove(id); }
         }

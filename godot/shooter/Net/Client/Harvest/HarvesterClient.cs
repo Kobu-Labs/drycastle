@@ -109,6 +109,8 @@ internal sealed class HarvesterClient
         return best;
     }
 
+    HarvesterConfig? _cfg; // one config, not one per frame
+
     /// <summary>
     /// After the corpses and the cars are placed: the body the reel caught spins round the reel's axis at the reel's speed (<see cref="ReelSpin"/>, tumbling with it, <see cref="HarvesterCatch.OrbitOffset"/>), gathered
     /// onto the orbit in the first moments and drawn into the machine at the end (the server holds it at the axis for <see cref="HarvesterConfig.DrawSeconds"/>); the machine rumbles while it chews; the bale
@@ -116,8 +118,8 @@ internal sealed class HarvesterClient
     /// </summary>
     void AnimateCatch()
     {
-        if (!ShotFx.Enabled) return;
-        var cfg = new HarvesterConfig();
+        if (!ShotFx.Enabled || (_drawIn.Count == 0 && _emerge.Count == 0 && _shakeUntil.Count == 0)) return; // idle: nothing to copy or allocate
+        var cfg = _cfg ??= new HarvesterConfig();
         foreach (var (id, d) in _drawIn.ToArray())
         {
             var t = (float)(_ctx.Now - d.Start);

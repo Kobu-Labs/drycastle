@@ -136,15 +136,18 @@ def plan_water(
     patches: dict | None,
     rules: dict,
     kinds: frozenset[str] | set[str] = frozenset({"water"}),
+    origin=None,
 ) -> WaterPlan:
     """The water bodies of the ground units (parcels, ground areas) of a water kind (``kinds``) and of the ground patches with a ``water_y``.
 
     Must run on the terrain *before* it is carved: the surfaces are read off the shoreline and the wet areas off the
     ground. ``patches`` is ``plan_patches(...).patches`` (a patch of a water type); a patch's ``max_depth`` (when set)
-    is its deepest point. A ground unit with no terrain under it, and a patch whose terrain is nowhere below its
+    is its deepest point; so is ``max_depths`` of the rules for the ground unit a point of it lies in (``origin``: the map
+    origin, None ignores them). A ground unit with no terrain under it, and a patch whose terrain is nowhere below its
     surface, get no body and are listed in ``skipped``.
     """
     plan = WaterPlan()
+    deep = [(shapely.Point(d["at"][0] - origin[0], d["at"][1] - origin[1]), float(d["max_depth_m"])) for d in rules.get("max_depths", [])] if origin else []
     for p in sorted(parcels, key=lambda p: p["id"]):
         if p["kind"] not in kinds:
             continue
@@ -159,7 +162,8 @@ def plan_water(
             plan.skipped.append(p["id"])
             continue
         for k, (g, surface) in enumerate(surfaces, 1):
-            plan.bodies.append(_body(p["id"] if len(surfaces) == 1 else f"{p['id']}.{k}", g, surface, rules))
+            depth = next((m for at, m in deep if g.contains(at)), None)
+            plan.bodies.append(_body(p["id"] if len(surfaces) == 1 else f"{p['id']}.{k}", g, surface, rules, depth))
     for pid, patch in sorted((patches or {}).items()):
         if patch.water_y is None:
             continue

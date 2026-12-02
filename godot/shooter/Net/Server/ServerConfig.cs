@@ -103,8 +103,8 @@ public sealed class ServerConfig
     /// <summary>environment.json "lamp" and "sign_plate"; the defaults when the host sets none.</summary>
     public LampLook LampData = new();
     public SignPlateLook SignPlateData = new();
-    /// <summary>environment.json "storm" (Weather, #230); the defaults when the host sets none.</summary>
-    public StormLook WeatherData = new();
+    /// <summary>environment.json "weather" (Weather, #230, #510); the defaults when the host sets none.</summary>
+    public WeatherLook WeatherData = new();
     /// <summary>holy_mass.json (set by the host): the citizens, the Mass.</summary>
     public HolyMassFile HolyMass = new();
     /// <summary>holy_mass_demon.json (set by the host). Without it (zero hits) the demon does not appear.</summary>
@@ -123,6 +123,10 @@ public sealed class ServerConfig
     public CropCrushConfig CropCrush = new();
     /// <summary>scud.json: the launcher's timings, the targeting screen, the missile's flight and the blast. The host replaces the defaults with the file.</summary>
     public ScudFile Scud = ScudFile.Default;
+    /// <summary>soccer.json: the Soccer event's match (#509).</summary>
+    public Drycastle.ShooterCore.Soccer.SoccerFile Soccer = new();
+    /// <summary>events.json: the Event schedule (when the server starts an Event by itself).</summary>
+    public Drycastle.ShooterCore.Events.EventScheduleFile EventSchedule = new();
 
 
     // The test and measuring modes (Diagnostics/); the hosts' flags set them, a production server leaves them off.

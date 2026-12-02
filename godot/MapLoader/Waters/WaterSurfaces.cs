@@ -14,10 +14,15 @@ public partial class WaterSurfaces : Node3D
 {
     /// <summary>The shader is an embedded resource of this assembly (water_surface.gdshader beside this file), so the viewer and the shooter, which are separate Godot projects, draw the same water.</summary>
     const string ShaderResource = "water_surface.gdshader";
+    /// <summary>The surface is drawn before every other blended thing (priority 0), so ripple rings, splashes and glass over the water are not covered by it. What lies under the water draws before this (below it).</summary>
+    public const int RenderPriority = -1;
     /// <summary>Side of the surface mesh's cells (m): the triangles the waves move and the light shades flat.</summary>
     const float GridCell = 2.5f;
 
     readonly List<(ShaderMaterial Mat, WaterBody Body)> _surfaces = new();
+    /// <summary>The wave_amp each material has now, so it is set only when it moved (a body's calm eases while it freezes).</summary>
+    float[] _amps = [];
+    static readonly StringName WaveTime = "wave_time", WaveAmp = "wave_amp"; // StringName once: set every frame, a string would be converted each call
 
     /// <summary>Whether reduce motion is on: freezes the waves and normal maps. The shooter points this at its settings; the viewer leaves it off.</summary>
     public static Func<bool> ReduceMotion { get; set; } = () => false;
@@ -68,7 +73,7 @@ public partial class WaterSurfaces : Node3D
             if (mesh == null) { GD.PrintErr($"water: body {body.Id} has no triangulable outline, not drawn"); continue; }
             var pal = WaterPalettes.For(body);
             // drawn before every other transparent thing, so ripple rings, splashes and glass over the water are not covered by it
-            var mat = new ShaderMaterial { Shader = shader, RenderPriority = -1 };
+            var mat = new ShaderMaterial { Shader = shader, RenderPriority = RenderPriority };
             mat.SetShaderParameter("shallow_colour", pal.Shallow);
             mat.SetShaderParameter("deep_colour", pal.Deep);
             mat.SetShaderParameter("flow", pal.Flow);
@@ -78,6 +83,8 @@ public partial class WaterSurfaces : Node3D
             mat.SetShaderParameter("wave_amp", WaterPalettes.WaveAmplitude(body));
             mat.SetShaderParameter("wave_full_m", WaterPalettes.WaveFullDepth);
             _surfaces.Add((mat, body));
+            Array.Resize(ref _amps, _surfaces.Count);
+            _amps[^1] = WaterPalettes.WaveAmplitude(body);
             AddChild(new MeshInstance3D { Mesh = mesh, MaterialOverride = mat, Name = $"Water{body.Id}", CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, ExtraCullMargin = 0.5f });
         }
     }
@@ -85,7 +92,15 @@ public partial class WaterSurfaces : Node3D
     public override void _Process(double delta)
     {
         var t = (float)WaveClock;
-        foreach (var (mat, _) in _surfaces) mat.SetShaderParameter("wave_time", t);
+        for (var i = 0; i < _surfaces.Count; i++)
+        {
+            var (mat, body) = _surfaces[i];
+            mat.SetShaderParameter(WaveTime, t);
+            var amp = WaterPalettes.WaveAmplitude(body); // eased to 0 while the body wears ice (docs/ice.md): a crest never pokes through the slab
+            if (amp == _amps[i]) continue;
+            _amps[i] = amp;
+            mat.SetShaderParameter(WaveAmp, amp);
+        }
     }
 
     static Vector2 ToGodot(System.Numerics.Vector2 p) => new(p.X, p.Y);

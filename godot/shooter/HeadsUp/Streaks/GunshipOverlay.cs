@@ -24,6 +24,7 @@ public partial class GunshipOverlay : CanvasLayer
         Layer = 5; // under the HUD (layer 10), over the world
         Visible = false;
         _thermal.Material = _grade = new ShaderMaterial { Shader = GD.Load<Shader>(ShaderPath) };
+        _grade.SetShaderParameter("linear_canvas", GetViewport().UseHdr2D); // HDR 2D is set once at start (GameSettings.Apply)
         _thermal.SetAnchorsPreset(Control.LayoutPreset.FullRect);
         AddChild(_thermal);
         _panel.SetAnchorsPreset(Control.LayoutPreset.FullRect);

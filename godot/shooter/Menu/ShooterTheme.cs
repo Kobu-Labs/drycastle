@@ -188,6 +188,7 @@ public static class ShooterTheme
         IntelVariation(t, "IntelBody", FontBody, IntelInk);
         IntelVariation(t, "IntelHead", FontHead, IntelInk);
         IntelVariation(t, "IntelBig", FontBig, IntelInk);
+        IntelVariation(t, "IntelDisplay", FontDisplay, IntelInk);
         IntelVariation(t, "IntelWarn", FontHead, Warn);
         PanelVariation(t, "IntelGlass", Box(IntelGlass, Space, IntelLine, BorderStrong, 0));
         PanelVariation(t, "IntelChip", Box(IntelCard, Space / 2, IntelLine, Border, 0));

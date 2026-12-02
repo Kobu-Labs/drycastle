@@ -1,6 +1,7 @@
 using Godot;
 using Drycastle.Shooter.Models;
 using Drycastle.ShooterCore.Citizens;
+using Drycastle.Shooter.Characters;
 
 namespace Drycastle.Shooter.Citizens;
 
@@ -72,9 +73,9 @@ public sealed partial class CitizenView : Node3D
 
     public static CitizenView Make(CitizensConfig cfg, MassConfig mass, ushort look, CitizenRole role = CitizenRole.Citizen)
     {
-        var h = look * 2654435761u;
+        var h = PeasantBody.HashOf(look);
         var v = new CitizenView(cfg, mass, role) { _hash = h };
-        v.Build(CitizenRules.IsWorker(role) ? WorkerModel(cfg, look, h) : cfg.Models[(int)((h >> 8) % cfg.Models.Count)], h);
+        v.Build(CitizenRules.IsWorker(role) ? WorkerModel(cfg, look, h) : PeasantBody.ModelFor(cfg, h), h);
         v.SetProcess(role is CitizenRole.Monk or CitizenRole.Pastor);
         return v;
     }
@@ -90,7 +91,7 @@ public sealed partial class CitizenView : Node3D
 
     void Build(CitizenModelDef def, uint h)
     {
-        var atlas = $"fantasy-characters/textures/PolygonFantasyCharacters_0{1 + (h >> 12) % 5}_{"ABC"[(int)((h >> 16) % 3)]}.png";
+        var atlas = PeasantBody.AtlasFor(h);
         _model = _role switch
         {
             CitizenRole.Pastor => SyntyLib.Instance(_mass.PastorModel, _mass.Atlas),
@@ -111,18 +112,11 @@ public sealed partial class CitizenView : Node3D
             _ => Idles[(int)((h >> 20) % (uint)Idles.Length)],
         };
         _death = Deaths[(int)((h >> 24) % (uint)Deaths.Length)];
-        var lib = new AnimationLibrary();
         var names = new List<string> { _walk, _idle, _death, KneelIn, KneelLoop, MassClips.Clap, MassClips.Sprint };
         if (mass) names.AddRange(MassClips.All);
-        foreach (var name in names.Distinct())
-            if (SyntyLib.Clip(name) is { } clip)
-            {
-                if (name == MassClips.Sprint) clip.LoopMode = Animation.LoopModeEnum.Linear; // looped whatever the manifest says
-                lib.AddAnimation(name, clip);
-            }
-        _anim = new AnimationPlayer { Name = "Clips" };
-        _model.AddChild(_anim); // root node "..": the tracks are Skeleton3D:Bone under the model
-        _anim.AddAnimationLibrary("", lib);
+        var lib = PeasantBody.Library(names);
+        if (lib.HasAnimation(MassClips.Sprint)) lib.GetAnimation(MassClips.Sprint).LoopMode = Animation.LoopModeEnum.Linear; // looped whatever the manifest says
+        _anim = PeasantBody.Player(_model, lib);
         if (!mass && _model.FindChildren("*", "Skeleton3D", true, false).FirstOrDefault() is Skeleton3D skeleton)
         {
             _sit = new SitPose { Name = "Sit", Influence = 0, PelvisM = _cfg.SeatHeightM + 0.09f };
@@ -132,6 +126,15 @@ public sealed partial class CitizenView : Node3D
     }
 
     /// <summary>Shows what the citizen is doing. A body that is already seated, kneeling or dead when first seen takes its final pose at once.</summary>
+    double _owed;
+    bool _manual;
+
+    /// <summary>Plays the clips at the creature's update rate (<see cref="CreatureLod"/>); returns the time this frame's update covers.</summary>
+    public double Pace(double dt, bool slow, bool due) => CreatureLod.Pace(_anim, ref _manual, ref _owed, dt, slow, due);
+
+    /// <summary>Frames between its updates (<see cref="CreatureLod"/>); 0 until worked out.</summary>
+    public byte Stride;
+
     public void Show(CitizenState state)
     {
         if ((byte)state == _shown) return;

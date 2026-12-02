@@ -108,7 +108,7 @@ public sealed class HouseDoors
     }
 }
 
-/// <summary>interiors.json as far as the game reads it: the houses' doors. The rooms and partitions are not read yet.</summary>
+/// <summary>interiors.json as far as the game reads it: the houses' doors and rooms (<see cref="HouseRooms"/>). The partitions are not read yet.</summary>
 public sealed class InteriorsFile : IVersioned
 {
     public int Version { get; set; }
@@ -119,6 +119,15 @@ public sealed class InteriorHouseDef
 {
     public string Id { get; set; } = "";
     public List<InteriorDoorDef> Doors { get; set; } = new();
+    public float FloorZ { get; set; }
+    public List<InteriorRoomDef> Rooms { get; set; } = new();
+}
+
+/// <summary>A room of the floor plan: <see cref="Kind"/> hall or room, its outline in local metres (x east, y north).</summary>
+public sealed class InteriorRoomDef
+{
+    public string Kind { get; set; } = "";
+    public float[][] Polygon { get; set; } = Array.Empty<float[]>();
 }
 
 public sealed class InteriorDoorDef

@@ -1,3 +1,4 @@
+using Drycastle.Shooter.Ice;
 using Drycastle.Shooter.Net.Server.Fences;
 using Drycastle.Shooter.Vehicles;
 using Drycastle.ShooterCore.Net;
@@ -26,6 +27,8 @@ internal sealed class SceneryServer
 
     /// <summary>The thin fences: every round that stopped goes to them too (set once the server is built).</summary>
     public FenceDestructionServer? Fences { get; set; }
+    /// <summary>The ice sheet: a round that ended on it carves a little (docs/ice.md).</summary>
+    public IceServer? Ice { get; set; }
 
     public SceneryServer(ServerContext ctx, Drycastle.MapLoader.MapLoader? map, LampLook lampLook, SignPlateLook signLook)
     {
@@ -40,6 +43,7 @@ internal sealed class SceneryServer
     public void Shot(NVec3 from, NVec3 dir, float length)
     {
         Fences?.Shot(from, dir, length);
+        Ice?.Shot(from, dir, length);
         if (_map == null || !(length > 0)) return;
         Lamps.ShootAlong(from, dir, length);
         Signs.ShootAlong(from, dir, length);

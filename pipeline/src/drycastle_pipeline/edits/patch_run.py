@@ -60,7 +60,7 @@ def run_patch_run(
         print(f"patch-run: warning: {warning}", file=sys.stderr)
     # the terrain the export draws on: carved to the water beds, after the water is worked out on the uncarved ground
     wrules = water_rules(rules_path)
-    water = plan_water(ground_units(parcels_doc), terrain, plan.patches, wrules, water_kinds(ground_types(rules_path, edits_path)))
+    water = plan_water(ground_units(parcels_doc), terrain, plan.patches, wrules, water_kinds(ground_types(rules_path, edits_path)), parcels_doc.get("origin_epsg5514"))
     carve_terrain(terrain, water.bodies, float(wrules["carve_blend_m"]))
     named = set(patches) if patches else set(plan.patches)
     for pid in sorted(named - set(plan.patches) - set(edits.ground_patches)):

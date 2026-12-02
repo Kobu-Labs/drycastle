@@ -56,6 +56,8 @@ public class MineralsTests
     public void HolystoneIsActiveOnlyAfterAPeacefulHolyMass()
     {
         Assert.False(MineralActivity.IsActive("holystone", default));
+        Assert.False(new MineralWorld().Snow);
+        Assert.True(new MineralWorld(Snow: true).Snow);
         Assert.False(MineralActivity.IsActive("holystone", new MineralWorld(HolyMassPeaceful: false)));
         Assert.True(MineralActivity.IsActive("holystone", new MineralWorld(HolyMassPeaceful: true)));
         Assert.True(MineralActivity.IsActive("zombite", default)); // a mineral with no rule is always active
@@ -210,6 +212,43 @@ public class MineralDropTests
         Assert.Equal(new[] { place }, set.Nodes);
         Assert.False(set.ClearDrops());
         Assert.NotEqual(a.Id, set.AddDrop(Drop)!.Id); // ids are not reused at once
+    }
+
+    [Fact]
+    public void ARoundsNodeOutlivesADropsMinuteAndGoesWithTheRound()
+    {
+        var set = new MineralNodeSet();
+        var opal = set.AddForRound("opal", new System.Numerics.Vector3(1, 2, 3))!;
+        Assert.True(MineralNodeSet.IsDynamic(opal));
+        Assert.Empty(set.Expire(10_000));
+        Assert.True(set.ClearDrops());
+        Assert.NotEqual(opal.Id, set.AddForRound("opal", default)!.Id); // a new id, so a client moves the crystal
+    }
+
+    [Fact]
+    public void AKilledPlayerLeavesABloodstoneOneTimeInAHundredAndOnlyOnePlayerTakesIt()
+    {
+        var at = new System.Numerics.Vector3(3, 1, -4);
+        var rng = new Random(12345);
+        var drops = Enumerable.Range(0, 20000).Select(_ => MineralRules.RollBloodstone(rng, at)).Where(d => d != null).ToList();
+        Assert.InRange(drops.Count / 20000.0, 0.007, 0.013);
+        Assert.All(drops, d => Assert.Equal(new MineralDrop("bloodstone", at, 0), d));
+        Assert.True(MineralRules.TakenByOne("bloodstone"));
+        Assert.All(Minerals.All.Where(m => m.Id != "bloodstone"), m => Assert.False(MineralRules.TakenByOne(m.Id)));
+
+        var set = new MineralNodeSet();
+        var node = set.AddDrop(drops[0]!.Value)!;
+        Assert.True(set.Remove(node.Id)); // what the server does when the first player takes it
+        Assert.Equal(MineralPickResult.UnknownNode, new MineralBook().Check(2, set.Find(node.Id), true, at));
+    }
+
+    [Fact]
+    public void NaziumBurnsAwayAfterTwoMinutes()
+    {
+        var set = new MineralNodeSet();
+        var node = set.AddDrop(new MineralDrop(MineralRules.NaziumId, default, 0), 10, MineralRules.NaziumSeconds)!;
+        Assert.Empty(set.Expire(129));
+        Assert.Equal(new[] { node.Id }, set.Expire(130));
     }
 
     [Fact]

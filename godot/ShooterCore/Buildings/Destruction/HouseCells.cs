@@ -22,6 +22,8 @@ public sealed class HouseCells
     public bool Solid(int i) => Grid.Cells.Span[i] != 0 && (_removed[i >> 6] & (1UL << (i & 63))) == 0;
     /// <summary>Whether any cell is removed.</summary>
     public bool Damaged => _removedCount > 0;
+    /// <summary>How many cells are removed.</summary>
+    public int RemovedCount => _removedCount;
 
     /// <summary>The box of the removed cells (empty when none).</summary>
     public CellBox RemovedBox()
@@ -46,15 +48,15 @@ public sealed class HouseCells
     }
 
     /// <summary>
-    /// Carve (<see cref="Carve"/>), then <see cref="Support.Settle"/> (skipped when the op carved nothing: the state is unchanged), OpSeq++.
-    /// The hash is taken after Settle.
+    /// Carve (<see cref="Carve"/>), then <see cref="Support.Settle"/> (skipped when the op carved nothing: the state is unchanged, and for a grid that
+    /// <see cref="HouseGrid.Floats"/>: ice has no support), OpSeq++. The hash is taken after Settle.
     /// </summary>
     public CarveResult Apply(CarveOp op, DestructionConfig cfg)
     {
         var carved = Carve(op, cfg);
         int[] crumbled = [];
         IReadOnlyList<int[]> fallen = [];
-        if (carved.Length > 0) (crumbled, fallen) = Support.Settle(this, cfg);
+        if (carved.Length > 0 && !Grid.Floats) (crumbled, fallen) = Support.Settle(this, cfg);
         OpSeq++;
         return new CarveResult(carved, crumbled, fallen, Hash());
     }
@@ -63,7 +65,7 @@ public sealed class HouseCells
     /// The carve rule alone (no support pass, no OpSeq change): removes every cell that is solid, not foundation, of a material with resist r &gt; 0
     /// (1/16 units) and whose centre p (quarter-cells) has <c>d2(p, c) * r^2 &lt;= RadiusQ^2 * 256</c>. Returns the removed cells in ascending index order.
     /// </summary>
-    internal int[] Carve(CarveOp op, DestructionConfig cfg)
+    internal int[] Carve(CarveOp op, DestructionConfig cfg, bool dry = false)
     {
         var g = Grid;
         var pal = g.Palette.Span;
@@ -100,6 +102,7 @@ public sealed class HouseCells
                     if (p == 0 || r2[p] == 0 || Removed(i)) continue;
                     long dx = 4L * x + 2 - op.Cx;
                     if ((dx * dx + dyz) * r2[p] > lim) continue;
+                    if (dry) return [i];
                     _removed[i >> 6] |= 1UL << (i & 63);
                     _removedCount++;
                     carved.Add(i);
@@ -108,6 +111,9 @@ public sealed class HouseCells
         }
         return carved.ToArray();
     }
+
+    /// <summary>Whether <see cref="Carve"/> of <paramref name="op"/> would remove a cell now (nothing is changed): the ice's batches skip ops that take nothing.</summary>
+    public bool Carves(CarveOp op, DestructionConfig cfg) => Carve(op, cfg, dry: true).Length > 0;
 
     // cells whose centre 4x + 2 lies within [c - reach, c + reach], clamped to the grid
     static int Lo(long c, long reach) => (int)Math.Max(0, FloorDiv(c - reach - 2 + 3, 4));
@@ -194,6 +200,36 @@ public sealed class HouseCells
         if (!Solid(i)) return;
         _removed[i >> 6] |= 1UL << (i & 63);
         _removedCount++;
+    }
+
+    /// <summary>Makes removed cell <paramref name="i"/> whole again (the ice grew; no OpSeq change). Air or not removed: nothing.</summary>
+    internal void Add(int i)
+    {
+        if (Grid.Cells.Span[i] == 0 || !Removed(i)) return;
+        _removed[i >> 6] &= ~(1UL << (i & 63));
+        _removedCount--;
+    }
+
+    /// <summary>Copies the removed set and OpSeq of <paramref name="o"/> (the same grid): a snapshot for a worker that plans from it.</summary>
+    internal void CopyFrom(HouseCells o)
+    {
+        Array.Copy(o._removed, _removed, _removed.Length);
+        _removedCount = o._removedCount;
+        OpSeq = o.OpSeq;
+    }
+
+    /// <summary>Removes every solid cell (the ice sheet melted; no support pass, no OpSeq change). Same state as removing each one.</summary>
+    internal void RemoveAll()
+    {
+        var cells = Grid.Cells.Span;
+        for (var i = 0; i < cells.Length; i++) Remove(i);
+    }
+
+    /// <summary>Removes every solid cell given as a bitmask (<paramref name="originals"/>, <paramref name="count"/> bits set: the original solid cells): <see cref="RemoveAll()"/> as a copy, for a tile that melts every round (no OpSeq change).</summary>
+    internal void RemoveAll(ReadOnlySpan<ulong> originals, int count)
+    {
+        originals.CopyTo(_removed);
+        _removedCount = count;
     }
 
     /// <summary>Whether cell <paramref name="i"/> was solid and is removed.</summary>

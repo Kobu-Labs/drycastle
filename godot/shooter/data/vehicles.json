@@ -80,6 +80,7 @@
     },
     {
       "id": "truck",
+      "breaks_ice": true,
       "drive": {
         "throttle_rise": 200, "throttle_fall": 200, "steer_rise": 200, "steer_fall": 200, "steer_calm": 1, "wheelbase": 3.489, "track": 2.345, "axle_centre": -0.196,
         "land": {
@@ -216,6 +217,7 @@
     },
     {
       "id": "flak",
+      "breaks_ice": true,
       "drive": {
         "throttle_rise": 200, "throttle_fall": 200, "steer_rise": 200, "steer_fall": 200, "steer_calm": 1, "wheelbase": 4.75, "track": 2.14, "axle_centre": 0.025,
         "land": {
@@ -254,6 +256,7 @@
     },
     {
       "id": "bus",
+      "breaks_ice": true,
       "drive": {
         "throttle_rise": 200, "throttle_fall": 200, "steer_rise": 200, "steer_fall": 200, "steer_calm": 1, "wheelbase": 6.02, "track": 1.94, "axle_centre": -0.305,
         "land": {
@@ -370,6 +373,7 @@
     },
     {
       "id": "harvester",
+      "breaks_ice": true,
       "drive": {
         "throttle_rise": 200, "throttle_fall": 200, "steer_rise": 200, "steer_fall": 200, "steer_calm": 1, "wheelbase": 3.682, "track": 2.137, "axle_centre": 0.981,
         "land": {
@@ -408,6 +412,7 @@
     },
     {
       "id": "scud",
+      "breaks_ice": true,
       "drive": {
         "throttle_rise": 200, "throttle_fall": 200, "steer_rise": 200, "steer_fall": 200, "steer_calm": 1, "wheelbase": 7.509, "track": 2.672, "axle_centre": 0.215,
         "land": {

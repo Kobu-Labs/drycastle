@@ -88,6 +88,9 @@ public sealed class Shelters
         return -1;
     }
 
+    /// <summary>Id of the bunker whose room holds <paramref name="p"/>, or null (the open, and the church, which is no bunker).</summary>
+    public string? BunkerAt(Vector3 p) => RoomAt(p) is >= 0 and var i && Rooms[i].BunkerId != ChurchShell.RoomId ? Rooms[i].BunkerId : null;
+
     /// <summary>
     /// Does a blast at <paramref name="blast"/> reach a body whose centre is at <paramref name="body"/>? Rooms of the same bunker and level
     /// (the nave and the chancel of the church) are one room.

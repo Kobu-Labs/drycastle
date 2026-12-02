@@ -10,6 +10,7 @@ namespace Drycastle.Shooter.Crystals;
 public sealed partial class MagmoriteFx : CrystalFx
 {
     public override string Id => "magmorite";
+    static readonly StringName PulseParam = "pulse"; // set every frame (Tick)
 
     StandardMaterial3D _rock = null!, _lava = null!;
     ShaderMaterial _crystal = null!;
@@ -59,7 +60,7 @@ public sealed partial class MagmoriteFx : CrystalFx
     protected override void Tick(double dt)
     {
         var pulse = 1f + P.F("pulse", 0.3f) * Mathf.Sin((float)Time * P.F("pulse_speed", 1.3f));
-        _crystal.SetShaderParameter("pulse", pulse);
+        _crystal.SetShaderParameter(PulseParam, pulse);
         _light.LightEnergy = P.F("light_energy", 1.2f) * pulse * DemonFx.Flicker(Time, 3.1f, 0.9f, 1.1f);
         _lava.EmissionEnergyMultiplier = P.F("lava_energy", 3f) * (0.75f + 0.25f * Mathf.Sin((float)Time * 0.7f));
         _drips.Update(Time, _from, Math.Clamp(P.I("drip_count", 3), 0, 5), P.F("drip_interval", 5f), P.F("drip_size", 0.009f), P.F("ooze_speed", 0.12f));

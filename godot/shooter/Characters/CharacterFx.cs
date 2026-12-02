@@ -2,10 +2,12 @@ using Godot;
 using Drycastle.Shooter.Models;
 using Drycastle.Shooter.Net.Client.Gear;
 using Drycastle.Shooter.Weapons;
+using Drycastle.ShooterCore.Diagnostics;
 using Drycastle.ShooterCore.Items;
 using Drycastle.ShooterCore.Movement;
 using Drycastle.ShooterCore.Waters;
 using Drycastle.ShooterCore.Weapons;
+using Drycastle.ShooterCore.Camo;
 
 namespace Drycastle.Shooter.Characters;
 
@@ -38,6 +40,7 @@ public sealed partial class CharacterView : Node3D
     bool _flailFrozen;
     Node3D? _aim;
     bool _aimed, _shooting;
+    bool _armsOn; // what _arms.Active was last set to: set only on a change (an engine call per remote a frame otherwise)
     float _fireTimer;
     /// <summary>Flash the muzzle on every animated shot. Off for real remote players (the server's shot events flash them); on for the pose demo.</summary>
     public bool FlashOnShot;
@@ -47,6 +50,15 @@ public sealed partial class CharacterView : Node3D
     string _lastWeapon = "";
     bool _lastFiring, _lastDead;
     float _lastSpeed;
+    /// <summary>
+    /// Steps the clip and the skeleton by hand at <see cref="FarUpdate"/>'s rate instead of every frame (far or off-screen remote players, #449).
+    /// Off (the default) leaves the engine to drive them every frame: the own body, the menu preview and the model shots.
+    /// </summary>
+    public bool ThrottleFar;
+    /// <summary>The skeleton the manual stepping was set up on (a new body has its own), the time since the last step, and whether a settled corpse stands still for good (<see cref="Freeze"/>).</summary>
+    Skeleton3D? _steppedSkeleton;
+    float _sinceStep = GD.Randf() * 0.1f; // spreads the characters over the frames
+    bool _frozen;
     public bool HasModel { get; private set; }
 
     bool _shadowOnly;
@@ -54,7 +66,7 @@ public sealed partial class CharacterView : Node3D
     /// The camera does not draw this figure, it only casts its shadow (the local player's own body, on foot or in the cockpit view). Kept for whatever is put on it
     /// later (another body, worn Items, the camouflage's tufts, the weapon in the hand). One way: a figure that is to be seen again is made anew.
     /// </summary>
-    public bool ShadowOnly { get => _shadowOnly; set { _shadowOnly = value; KeepShadowOnly(this); } }
+    public bool ShadowOnly { get => _shadowOnly; set { _shadowOnly = value; if (value && _eyes != null && GodotObject.IsInstanceValid(_eyes)) _eyes.Visible = false; KeepShadowOnly(this); } }
 
     /// <summary>Under <see cref="ShadowOnly"/>, every mesh under <paramref name="n"/> that casts a shadow keeps only that.</summary>
     void KeepShadowOnly(Node? n)
@@ -70,6 +82,58 @@ public sealed partial class CharacterView : Node3D
         var v = new CharacterView();
         v.Build(DefaultModel);
         return v;
+    }
+
+    /// <summary>A view built straight on <paramref name="model"/> (the body of the look it is about to wear: <see cref="ModelFor"/>), so <see cref="SetCamo"/> has no second body to build. The default body when the model is missing.</summary>
+    public static CharacterView Make(string model)
+    {
+        var v = new CharacterView();
+        if (!v.Build(model) && model != DefaultModel) v.Build(DefaultModel);
+        return v;
+    }
+
+    /// <summary>The body model a look wears: its camo.json body, or the default body when the look or the data is missing or rejected.</summary>
+    public static string ModelFor(CamoSpec? look, CamoFile? data) =>
+        look != null && data != null && look.Validate(data) == null ? data.Bodies[look.Body].Model : DefaultModel;
+
+    /// <summary>The model of the body now worn (see <see cref="ModelFor"/>), "" before one is built.</summary>
+    public string ModelPath => _modelPath;
+
+    /// <summary>The first AnimationPlayer, Skeleton3D and MeshInstance3D under <paramref name="root"/> (depth first, the order FindChildren gives), found in one walk.</summary>
+    static (AnimationPlayer? Anim, Skeleton3D? Skeleton, MeshInstance3D? Mesh) FindParts(Node root)
+    {
+        AnimationPlayer? anim = null; Skeleton3D? skeleton = null; MeshInstance3D? mesh = null;
+        var todo = new Stack<Node>();
+        for (var i = root.GetChildCount() - 1; i >= 0; i--) todo.Push(root.GetChild(i));
+        while (todo.Count > 0 && (anim == null || skeleton == null || mesh == null))
+        {
+            var n = todo.Pop();
+            if (anim == null && n is AnimationPlayer a) anim = a;
+            else if (skeleton == null && n is Skeleton3D sk) skeleton = sk;
+            else if (mesh == null && n is MeshInstance3D mi) mesh = mi;
+            for (var i = n.GetChildCount() - 1; i >= 0; i--) todo.Push(n.GetChild(i));
+        }
+        return (anim, skeleton, mesh);
+    }
+
+    /// <summary>
+    /// Puts a finished corpse view back to a fresh one, for the pool (<see cref="NetClient"/> keeps the views of gone corpses): thawed, nothing worn or held, no ragdoll,
+    /// upright, the look cleared (<see cref="SetCamo"/> draws the next one), the clip back at Idle.
+    /// </summary>
+    public void ResetForReuse()
+    {
+        Thaw();
+        _binoculars = null;
+        _stance = Stance.Stand; _swim = false;
+        ApplyPose();
+        SetRagdoll(false);
+        SetWeapon("");
+        SetAimed(false);
+        for (var i = 0; i < _worn.Length; i++) { _worn[i] = null; BuildWorn((EquipSlot)i); } // no ReapplyCamo: the look is cleared next
+        ClearCamo();
+        _playing = "";
+        Play("Idle", 0);
+        Apply(0f, false, false, "");
     }
 
     /// <summary>Loads <paramref name="path"/> as the body, replacing the current one. Keeps the stance, swim pose, weapon and animation. False (nothing changed) when the model is missing.</summary>
@@ -94,13 +158,11 @@ public sealed partial class CharacterView : Node3D
         _model = m;
         m.Scale = Vector3.One * Scale;
         AddChild(m);
-        _anim = m.FindChildren("*", "AnimationPlayer", true, false).FirstOrDefault() as AnimationPlayer;
+        (_anim, _skeleton, _mesh) = FindParts(m);
         if (_anim != null)
             foreach (var n in new[] { "Idle", "Walk", "Run", "Walk_Carry", "Run_Carry" })
                 if (_anim.HasAnimation(n)) _anim.GetAnimation(n).LoopMode = Animation.LoopModeEnum.Linear;
-        _skeleton = m.FindChildren("*", "Skeleton3D", true, false).FirstOrDefault() as Skeleton3D;
-        _mesh = m.FindChildren("*", "MeshInstance3D", true, false).OfType<MeshInstance3D>().FirstOrDefault();
-        _hand = null; _grip = null; _arms = null; _aim = null; _aimed = false; _look = null;
+        _hand = null; _grip = null; _arms = null; _aim = null; _aimed = false; _armsOn = false; _look = null;
         if (_skeleton != null && _mesh?.Skin != null)
         {
             PrepareMesh(_mesh, path);
@@ -114,6 +176,7 @@ public sealed partial class CharacterView : Node3D
         _flail = _skeleton != null ? RagdollFlail.Create(_skeleton) : null;
         if (_flail != null) { _skeleton!.AddChild(_flail); ApplyFlail(); }
         _playing = "";
+        _frozen = false; _steppedSkeleton = null; SetProcess(true);
         ApplyPose();
         Apply(_lastSpeed, _lastFiring, _lastDead, _lastWeapon);
         KeepShadowOnly(this);
@@ -211,6 +274,7 @@ public sealed partial class CharacterView : Node3D
     /// <summary>A corpse (ticket #130): the death pose, held at its last frame, with the weapon it carries in the hand. <see cref="Apply"/> hides weapons while dead, so corpses use this.</summary>
     public void ShowCorpse(string weaponId)
     {
+        Thaw();
         SetWeapon(weaponId);
         SetAimed(false);
         Play("Death", 0);
@@ -223,6 +287,7 @@ public sealed partial class CharacterView : Node3D
     /// </summary>
     public void SetRagdoll(bool on, float amount = 0, bool frozen = false)
     {
+        if (!frozen || !on) Thaw();
         _ragdoll = on; _flailAmount = on ? amount : 0; _flailFrozen = frozen;
         ApplyFlail();
         if (on) Play("Idle", 0);
@@ -238,6 +303,7 @@ public sealed partial class CharacterView : Node3D
     /// <summary>A thrown corpse: the weapon it carries in the hand and the limbs flailing (<see cref="SetRagdoll"/> drives them). <see cref="ShowCorpse"/> is for a body that fell where it stood.</summary>
     public void ShowThrown(string weaponId)
     {
+        Thaw();
         SetWeapon(weaponId);
         SetAimed(false);
         SetRagdoll(true, _flailAmount, _flailFrozen);
@@ -308,6 +374,7 @@ public sealed partial class CharacterView : Node3D
     /// <summary>While a gun is firing the weapon kicks about every 0.11 s (a steady automatic rate; the real shots arrive as events, this is the pose only).</summary>
     public override void _Process(double delta)
     {
+        if (ThrottleFar && !_frozen) { var pt = ClientProf.Begin(); StepFar((float)delta); ClientProf.End(ClientProf.S.Anim, pt); }
         HighFrame(); // the light and the smoke of a high figure follow its cigarette
         if (!_shooting || _arms == null) { _fireTimer = 0; return; }
         _fireTimer -= (float)delta;
@@ -317,11 +384,60 @@ public sealed partial class CharacterView : Node3D
         if (FlashOnShot) Flash();
     }
 
+    /// <summary>Takes the clip and the skeleton's modifiers off the engine's every-frame update, so <see cref="StepNow"/> is the only thing that moves the pose.</summary>
+    void TakeOverStepping()
+    {
+        if (_steppedSkeleton == _skeleton) return;
+        _steppedSkeleton = _skeleton;
+        if (_anim != null) _anim.CallbackModeProcess = AnimationMixer.AnimationCallbackModeProcess.Manual;
+        if (_skeleton != null) _skeleton.ModifierCallbackModeProcess = Skeleton3D.ModifierCallbackModeProcessEnum.Manual;
+    }
+
+    /// <summary>Advances the clip and then the modifiers (the arms, the look, the flail) by <paramref name="dt"/>, the same order the engine runs them in.</summary>
+    void StepNow(float dt)
+    {
+        _anim?.Advance(dt);
+        _skeleton?.Advance(dt);
+    }
+
+    void StepFar(float delta)
+    {
+        TakeOverStepping();
+        _sinceStep += delta;
+        if (_sinceStep < FarUpdate.Interval(this, GlobalPosition, PlayerHitBox.StandHeight)) return;
+        StepNow(_sinceStep);
+        _sinceStep = 0f;
+    }
+
+    /// <summary>
+    /// A corpse that has settled (the death pose held, or the ragdoll at rest, #450): poses it once more and stops every update of it, clip,
+    /// skeleton and view, until something changes it (<see cref="ShowCorpse"/>, <see cref="ShowThrown"/>, <see cref="SetRagdoll"/>, a new body).
+    /// </summary>
+    public void Freeze()
+    {
+        if (_frozen || _skeleton == null) return;
+        TakeOverStepping();
+        StepNow(0f);
+        _frozen = true;
+        SetProcess(false);
+    }
+
+    void Thaw()
+    {
+        if (!_frozen) return;
+        _frozen = false;
+        SetProcess(true);
+        if (ThrottleFar || _steppedSkeleton == null) return;
+        _steppedSkeleton = null; // a corpse back to the engine's every-frame update
+        if (_anim != null) _anim.CallbackModeProcess = AnimationMixer.AnimationCallbackModeProcess.Idle;
+        if (_skeleton != null) _skeleton.ModifierCallbackModeProcess = Skeleton3D.ModifierCallbackModeProcessEnum.Idle;
+    }
+
     /// <summary>Armed and posed: the weapon hangs on the aim node and the arms are posed onto it. Otherwise it sits in the right fist and the clip plays as it is.</summary>
     void SetAimed(bool aimed)
     {
         if (_arms == null || _aim == null) return;
-        _arms.Active = aimed;
+        if (aimed != _armsOn) { _armsOn = aimed; _arms.Active = aimed; }
         if (aimed == _aimed) return;
         _aimed = aimed;
         if (_held != null && GodotObject.IsInstanceValid(_held)) _held.Reparent(WeaponParent(), false);
@@ -337,10 +453,31 @@ public sealed partial class CharacterView : Node3D
     }
 
     /// <summary>Barrel tip of the held weapon in world space, or null when nothing is held.</summary>
-    public Vector3? MuzzlePosition => _held != null && GodotObject.IsInstanceValid(_held) && _held.IsInsideTree() ? _held.GetNodeOrNull<Node3D>("Muzzle")?.GlobalPosition : null;
+    public Vector3? MuzzlePosition => _held != null && GodotObject.IsInstanceValid(_held) && _held.IsInsideTree() && HeldMuzzle() is { } m && m.IsInsideTree() ? m.GlobalPosition : null;
+
+    Node3D? _muzzleOf, _muzzle; // the held weapon the cached muzzle and its flash belong to
+    MuzzleFlash? _muzzleFlash;
+
+    /// <summary>The held weapon's Muzzle marker, looked up by name once per held weapon (not per shot); a weapon without one is looked up again next time.</summary>
+    Node3D? HeldMuzzle()
+    {
+        if (_held == null || !GodotObject.IsInstanceValid(_held)) return null;
+        if (!ReferenceEquals(_muzzleOf, _held) || _muzzle == null || !GodotObject.IsInstanceValid(_muzzle))
+        {
+            _muzzleOf = _held;
+            _muzzle = _held.GetNodeOrNull<Node3D>("Muzzle");
+            _muzzleFlash = _muzzle?.GetNodeOrNull<MuzzleFlash>("Flash");
+        }
+        return _muzzle;
+    }
 
     /// <summary>Flash the held weapon's muzzle.</summary>
-    public void Flash(float scale = 1f) => MuzzleFlash.Of(_held)?.Flash(scale);
+    public void Flash(float scale = 1f)
+    {
+        if (HeldMuzzle() == null) return;
+        if (_muzzleFlash == null || !GodotObject.IsInstanceValid(_muzzleFlash)) _muzzleFlash = _muzzle!.GetNodeOrNull<MuzzleFlash>("Flash");
+        _muzzleFlash?.Flash(scale);
+    }
 
     void SetWeapon(string id)
     {

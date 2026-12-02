@@ -32,9 +32,9 @@ from drycastle_pipeline.ground.areas import (
     ground_kind,
     ground_types,
     ground_units,
+    patched_units,
     type_colours,
     water_kinds,
-    with_parcel_types,
 )
 from drycastle_pipeline.ground.patches import node_name, patch_meshes, plan_patches
 from drycastle_pipeline.props.fencestyles import resolve, section_docs, wall_parts
@@ -235,7 +235,7 @@ def _plan_terrain(
     # the water and the patches are worked out on the terrain as it is, then the terrain is carved to the beds
     pplan = plan_patches(load_edits(edits_path), parcels_doc.get("origin_epsg5514"), base, types)
     wrules = water_rules(rules_path)
-    scene.water = plan_water(ground_units(parcels_doc), base, pplan.patches, wrules, water_kinds(types))
+    scene.water = plan_water(ground_units(parcels_doc), base, pplan.patches, wrules, water_kinds(types), parcels_doc.get("origin_epsg5514"))
     scene.terrain = base.scaled(k) if k != 1 else base
     beds = [b.scaled(k) for b in scene.water.bodies] if k != 1 else scene.water.bodies
     carve_terrain(scene.terrain, beds, float(wrules["carve_blend_m"]))
@@ -418,7 +418,7 @@ def _add_terrain_nodes(
     """The ``terrain`` and ``terrain_collision`` node of every terrain chunk."""
     t = scene.terrain
     tcfg = load_section("terrain", rules_path)
-    colours = ParcelColours(with_parcel_types(ground_units(parcels_doc), edits_path), {**tcfg["colours"], **type_colours(types)}, tcfg.get("colour_blend"),
+    colours = ParcelColours(patched_units(parcels_doc, edits_path, types), {**tcfg["colours"], **type_colours(types)}, tcfg.get("colour_blend"),
                             _swamp_colours(ground_units(parcels_doc), types, pplan, t, rules_path))
     dec = int(tcfg["collision_decimate"])
     grey = np.array(GREY, np.uint8)

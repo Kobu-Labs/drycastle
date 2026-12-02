@@ -137,7 +137,8 @@ code (`ground/attributes.py`, mirrored in `godot/viewer/Edits/GroundTypeEdits.cs
 * **Every point has exactly one ground type.** A ground area has one `kind`, and the terrain, detail and water stages read
   that type. There are no stacks: what an area means in play is a separate overlay, the zones.
 * A type with only `colours` (no recipe) is valid: it is the ground of a colour (no detail patches, no clutter). That is how
-  a colour that no type has is drawn: as a ground type of your own, then a patch of it.
+  a colour that no type has is drawn: as a ground type of your own, then a patch of it. This holds on a parcel too: a patch
+  over a garden clears the garden's clutter and detail under it (see "Ground patches").
 * A type with an OSM source (`osm`) or a `rule` has to carry an attribute: the land it takes has to look like
   something.
 
@@ -155,6 +156,12 @@ attribute (the flat surface of the body of water, metres on the terrain datum) a
 
 * **Ground.** `ground.drawn_ground` turns the patches into ground areas of their type (the higher ID winning an overlap),
   before the rule types, never into a parcel. The terrain, detail, trees and everything else follow from the type.
+* **On a parcel.** A patch that lies on a parcel (a garden with a pitch) wins over the parcel's yard: `ground.with_patch_ground`
+  (read through `ground.patched_units` by the detail stage, both engines, and the terrain colour) cuts the parcel where a patch lies. The
+  part under a patch is a unit of its own (`<parcel>~<patch>`, the parcel with `ground_type` = the patch's type) with that type's
+  colour and recipe, a colour-only type has no clutter, no detail patches and no meadow there; the parcel keeps the rest under
+  its own ID, so a parcel no patch touches is unchanged. Fence, buildings, trees and the parcel itself (its ID, outline) stay
+  the parcel's; `detail` `only` names such a unit by its own ID. The parcels stage is not involved: `make detail` and `make export` suffice.
 * **Water.** A patch of a water type is no ground area. It makes a body of water exactly as a `water_y` shape does: the
   drawn outline is only a hint, the water lies wherever the terrain below the outline is under `water_y`
   (`water.wet_area`), and the body goes to `water.json` (swimming, the shooter's water surface; the body's `id`
@@ -621,6 +628,9 @@ directory (experiments). The module is `detail/detail.py`; every number is in th
 the only place that reads the parcel kind; a real area-type layer replaces that one function. Parcels are clipped to
 the terrain coverage first (a parcel part under 4 m2 gets nothing). Water bodies, buildings, fences, trunks, placed
 objects (a circle of half the footprint diagonal plus 0.3 m), water patches and the carriageway are kept free.
+A ground patch on a parcel wins over the parcel's yard: the units are cut first (`ground.patched_units`, see "Ground patches"),
+so under a patch the recipe is that of the patch's type (none for a colour-only type: no clutter, no detail patches, no meadow)
+and the parcel's own recipe runs on the rest.
 
 * **garden**: lawn pieces on tan plots (a green garden gets tones of its own terrain colour instead; `lawn.terrain_mix`),
   worn dirt along walls and in the open, a gravel path from the gate (the middle of the longest unfenced stretch of the
@@ -894,7 +904,8 @@ bed): depth grows from the bank over a shelf (banks shelve), a river (`water.riv
 inputs and cannot name the Morava) gets pools and riffles from a seeded value-noise pattern along its main axis (mid-channel 2.5 m, pools to
 3.5 m, riffles 0.8 m, bars every 60 to 120 m), and the outside of a bend (the outline curls round the water) is deeper
 and steeper. Ponds and lakes (every other body) get a shallow bowl (1.5 m). A patch's `max_depth` (edits.json, or the
-`set_patch_water` MCP tool) scales its bed so the deepest point is that deep. Every parameter is the `water` section of
+`set_patch_water` MCP tool) scales its bed so the deepest point is that deep; `water.max_depths` in `rules.yaml` does it for
+the water parcel or ground area a given point lies in (the lake of the sapphire, 3 m). Every parameter is the `water` section of
 `rules.yaml`.
 
 *The carve (`bed.carve_terrain`, stage `export`).* The terrain grid under each body is then lowered to surface minus
@@ -957,6 +968,12 @@ optional metres on the terrain's datum for a spot above the ground, else the (wa
 `zone_points.json`, sorted by id), listed under `files.mineral_nodes` and written **only when there is a node** (a stale file is deleted); the map version is not bumped. The server reads it as
 `ShooterCore.Mining.MineralNodeFile` (`MapLoader.MineralNodesJson`, `MapAreas.MineralNodes`) and `MineralsServer.BuildNodes` makes a static node of each (an unknown mineral is logged and skipped); the client draws every
 node the server sends with its mineral's crystal effects. No editor tool or MCP tool yet: edit `edits.json` (under its lock) and run `make export`.
+
+**Soccer pitches (`soccer_pitch.json`).** The `soccer_pitches` section of `edits.json` (`SP-0001`: `{"position": [x, y] S-JTSK, "yaw_deg"?, "length"?, "width"?, "goal_width"?, "goal_height"?}`) places the Pitch of the Soccer event (GLOSSARY "Pitch"):
+`position` is the centre spot, `yaw_deg` the direction of the length axis (the +x end) in degrees counter-clockwise from east on the map (default 0), sizes in metres (defaults 60 x 36, goal 5 x 2; all positive, `goal_width` <= `width`).
+`export.docs.build_soccer_pitches` writes `{"version": 1, "axes": "...", "pitches": [{"id", "x", "y", "z", "yaw_deg", "length", "width", "goal_width", "goal_height"}]}` (local metres as `mineral_nodes.json`, `z` the terrain
+height at the centre, every field filled in, sorted by id), listed under `files.soccer_pitch` and written **only when there is a pitch** (a stale file is deleted); the map version is not bumped. The server reads it as
+`ShooterCore.Soccer.SoccerPitchFile` (`MapLoader.SoccerPitchJson`; a bad entry is logged and skipped, no file means no Soccer event). No editor tool yet: edit `edits.json` (under its lock) and run `make export`.
 
 `parcels.json` also carries `zone_kinds`, `[{"name", "label", "group", "tint", "where_ground": [types] | null}]` in catalog
 order, for the editor's Zones tool; the drawn zones are not in it (the editor reads them from `edits.json`).

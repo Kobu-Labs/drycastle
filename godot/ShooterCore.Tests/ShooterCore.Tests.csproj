@@ -22,6 +22,7 @@
     <Compile Include="../MapLoader/Trees/PackTreeData.cs" Link="MapLoader/PackTreeData.cs" />
     <Compile Include="../MapLoader/Trees/PackGroundData.cs" Link="MapLoader/PackGroundData.cs" />
     <Compile Include="../MapLoader/Trees/PackCardData.cs" Link="MapLoader/PackCardData.cs" />
+    <Compile Include="../MapLoader/Objects/DrawRangeRules.cs" Link="MapLoader/DrawRangeRules.cs" />
   </ItemGroup>
 
   <ItemGroup>

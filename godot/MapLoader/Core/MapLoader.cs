@@ -42,6 +42,8 @@ public sealed partial class MapLoader
     public string RoadsJson { get; private set; } = "";
     /// <summary>Contents of water.json (empty when the map has no water file); parsed by the shooter (ShooterCore.Water).</summary>
     public string WaterJson { get; private set; } = "";
+    /// <summary>Forgets the text of trees.json and water.json (8 and 3 MB on the village) once the load has read it: the shooter, which parses water.json itself; the viewer reads WaterJson after the load and does not call this.</summary>
+    public void DropLoadOnlyJson() { TreesJson = ""; WaterJson = ""; }
     /// <summary>Contents of windows.json, the glass panes of the detailed buildings (empty when the map has none); parsed by the shooter (ShooterCore.MapGlass).</summary>
     public string WindowsJson { get; private set; } = "";
     /// <summary>Contents of bunkers.json, the rooms of the enterable bunkers (empty when the map has none); parsed by the shooter (ShooterCore.Shelters).</summary>
@@ -145,7 +147,7 @@ public sealed partial class MapLoader
                 foreach (var w in WaitFor(ready, at)) yield return w;
                 prepared = ready.GetAwaiter().GetResult(); // a worker's exception is thrown here
             }
-            else prepared = PrepareChunk(file, CollisionOnly);
+            else prepared = PrepareChunk(file, CollisionOnly, MergeChunkMeshes);
             AddChunk(prepared, new Vector2I(ix, iy), VisualTriangles(c));
             yield return 0.03f + 0.82f * ++done / total;
         }
@@ -159,6 +161,7 @@ public sealed partial class MapLoader
             && files.TryGetProperty("objects", out var objFile) && objFile.GetString() is { } of)
             foreach (var f in LoadObjectSteps(Path.Combine(mapDir, of))) yield return 0.92f + 0.05f * f;
         var tObjects = Time.GetTicksMsec();
+        SetSoccerPitches(Drycastle.ShooterCore.Soccer.SoccerPitchFile.FromJsonOrEmpty(SoccerPitchJson, m => GD.Print($"map: {m}"))); // after the terrain they stand on
         foreach (var f in BuildClutterSteps(mapDir, manifest.RootElement)) yield return 0.97f + 0.01f * f;
         foreach (var f in BuildCropSteps(mapDir, manifest.RootElement)) yield return 0.98f + 0.01f * f;
         foreach (var f in LoadPackModelSteps()) yield return 0.98f + 0.01f * f;
@@ -175,6 +178,7 @@ public sealed partial class MapLoader
         _prefetch = null;
         Stats.LoadSeconds = (Time.GetTicksMsec() - t0) / 1000.0;
         GD.Print($"map load phases: chunks {(tChunks - tPhase) / 1000.0:F1}s, trees {(tTrees - tChunks) / 1000.0:F1}s, objects {(tObjects - tTrees) / 1000.0:F1}s, clutter {(tClutter - tObjects) / 1000.0:F1}s, boundary {(Time.GetTicksMsec() - tClutter) / 1000.0:F1}s");
+        if (MergeChunkMeshes) GD.Print($"map merge: {string.Join(", ", MergeCounts.Select(kv => $"{kv.Key} {kv.Value}"))}"); // MapLoader.Merge.cs (#441)
         yield return 1f;
     }
 
@@ -202,8 +206,10 @@ public sealed partial class MapLoader
         WindowsJson = File.Exists(windows) ? File.ReadAllText(windows) : ""; // only maps with hand-described building detail have it
         var bunkers = Path.Combine(mapDir, "bunkers.json");
         BunkersJson = File.Exists(bunkers) ? File.ReadAllText(bunkers) : ""; // only maps with an enterable bunker have it
+        ReadCeilings(mapDir); // the buildings with a room inside: only their roofs take snow (#514)
         ReadZonePoints(mapDir, manifest); // only maps with a zone that has usable ground have the file
         ReadMineralNodes(mapDir, manifest); // only maps with a static mineral node have the file
+        ReadSoccerPitch(mapDir, manifest); // only maps with a soccer pitch have the file
     }
 
     /// <summary>Invisible walls along the rim of the terrain (on by default). The exported terrain is a bounded, ragged patch while spawns, parcels and roads reach past it, so without a rim players walk off the edge and fall into the void.</summary>
@@ -468,8 +474,19 @@ public sealed partial class MapLoader
         {
             if (mi.Mesh == null) continue;
             var name = mi.Name.ToString();
+            // flat on the ground and covered by the terrain's own shadow: nothing visible to cast (and the merge keys on CastShadow)
+            if (name.StartsWith("detail_patches") || name.StartsWith("roads")) mi.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
+            if (UseDrawRanges && name.StartsWith("detail_patches")) SetAreaDrawRange(mi, Objects.DrawRangeRules.DetailPatchM); // ground detail fades out (the merge keys on it too)
             ApplyMaterial(mi, name);
             RegisterVisual(mi, name);
+            if (p.MergeArrays == null) continue;
+            CountMerge("visual nodes");
+            if (!p.MergeArrays.ContainsKey(mi)) CountMerge("left: " + (MergeExcluded(name) ?? "not one triangle surface"));
+        }
+        if (p.MergeArrays != null)
+        {
+            MergeChunkVisuals(chunk, p.MergeArrays); // MapLoader.Merge.cs (#441)
+            RegisterBakedTreeVisuals(chunk); // MapLoader.PackTrees.cs
         }
     }
 
@@ -545,6 +562,9 @@ public sealed partial class MapLoader
     /// </summary>
     static StandardMaterial3D? _flatMaterial;
 
+    /// <summary>Measurement only (shooter --perf-lambert, set before Load): Lambert diffuse and no specular on the flat material and the tree-cut shaders.</summary>
+    public static bool PerfLambert { get; set; }
+
     /// <summary>Flat colour look: vertex colours drive albedo, fully rough, no specular.</summary>
     static void FixMaterials(MeshInstance3D mi) => mi.MaterialOverride = FlatMaterial();
 
@@ -557,6 +577,8 @@ public sealed partial class MapLoader
         Roughness = 1f,
         Metallic = 0f,
         MetallicSpecular = 0f,
+        DiffuseMode = PerfLambert ? BaseMaterial3D.DiffuseModeEnum.Lambert : BaseMaterial3D.DiffuseModeEnum.Burley,
+        SpecularMode = PerfLambert ? BaseMaterial3D.SpecularModeEnum.Disabled : BaseMaterial3D.SpecularModeEnum.SchlickGgx,
     };
 
     /// <summary>Static trimesh collider under the (hidden) collision mesh, its triangles read back from the mesh (a parcel-run fragment, a reloaded chunk). Dynamic ones (parcel swaps) are not registered.</summary>

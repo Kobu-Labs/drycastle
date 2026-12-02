@@ -1,10 +1,12 @@
 using Godot;
 using Drycastle.Shooter.Bunkers;
+using Drycastle.ShooterCore.Buildings;
 using Drycastle.ShooterCore.Bunkers;
 using Drycastle.ShooterCore.Mining;
 using Drycastle.ShooterCore.Churches;
 using Drycastle.ShooterCore.Plantation;
 using Drycastle.ShooterCore.Scenery;
+using Drycastle.ShooterCore.Soccer;
 using NVec3 = System.Numerics.Vector3;
 
 namespace Drycastle.Shooter.Net.Server.Terrain;
@@ -23,7 +25,21 @@ internal sealed class MapAreas
     ZonePolygons? _polygons;
     IReadOnlyList<MineralNodeSpec>? _mineralNodes;
 
-    public MapAreas(Drycastle.MapLoader.MapLoader? map, Func<ChurchShell?> church, Random rng) { _map = map; _church = church; _rng = rng; }
+    readonly string _mapDir;
+    IReadOnlyList<NVec3>? _houseSpots;
+
+    public MapAreas(Drycastle.MapLoader.MapLoader? map, Func<ChurchShell?> church, Random rng, string mapDir) { _map = map; _church = church; _rng = rng; _mapDir = mapDir; }
+
+    /// <summary>A spot in each hollow house of the map (interiors.json), where the round's opal can stand. None without a map or the file.</summary>
+    public IReadOnlyList<NVec3> HouseSpots
+    {
+        get
+        {
+            if (_houseSpots != null) return _houseSpots;
+            var path = Path.Combine(_mapDir, "interiors.json");
+            return _houseSpots = HouseRooms.SpotsOrNone(_map != null && File.Exists(path) ? File.ReadAllText(path) : null, m => GD.PrintErr($"server: {m}; no opal"));
+        }
+    }
 
     /// <summary>The bunker rooms of the map and the church's. Empty without a map or a bunkers.json.</summary>
     public Shelters Shelters
@@ -55,6 +71,10 @@ internal sealed class MapAreas
     }
 
     /// <summary>The static mineral nodes of the map (mineral_nodes.json), in Godot ground axes. None without a map or the file; a broken file counts as none.</summary>
+    /// <summary>The soccer pitches the map names (soccer_pitch.json, edits.json soccer_pitches); the Soccer event plays on the first.</summary>
+    public IReadOnlyList<Pitch> SoccerPitches => _soccerPitches ??= SoccerPitchFile.FromJsonOrEmpty(_map?.SoccerPitchJson, m => GD.PrintErr($"server: {m}"));
+    IReadOnlyList<Pitch>? _soccerPitches;
+
     public IReadOnlyList<MineralNodeSpec> MineralNodes =>
         _mineralNodes ??= MineralNodeFile.FromJsonOrEmpty(_map?.MineralNodesJson, m => GD.PrintErr($"server: {m}; there are no static mineral nodes"));
 

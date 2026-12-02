@@ -171,7 +171,7 @@ internal sealed class VehiclesClient
         _ride.Reset();
         foreach (var v in _ctx.Cars.All)
         {
-            if (v.Trailer != null) continue; // a trailer is drawn after the tractors, from the tractor as it is drawn (RenderTrailers)
+            if (v.Trailer != null) { v.Placed = false; continue; } // a trailer is drawn after the tractors, from the tractor as it is drawn (RenderTrailers)
             v.Lamps?.Set(v.Lights && !v.Destroyed, v.Braking, beams.Contains(v), _drive.StateOf(v) is { Speed: < -0.3f }); // reverse lamps: the drawn signed speed
             RenderCar(v, rt, dt);
         }
@@ -192,8 +192,12 @@ internal sealed class VehiclesClient
         var drive = flies ? null : _drive.DefOf(v);
         if (flies) _flight.Pose(v, rt, dt, ref p, ref rot); // a helicopter pitches and rolls; the one this player flies is drawn from its prediction
         if (drive != null) _drive.Pose(v, drive, rt, dt, ref p, ref rot); // an amphibious transport lies on the slope and bobs; the one this player drives is drawn from its prediction
-        v.Node.GlobalPosition = p;
-        v.Node.Rotation = rot;
+        if (!v.Placed || p.DistanceSquaredTo(v.PlacedPos) > 1e-10f || rot.DistanceSquaredTo(v.PlacedRot) > 1e-10f) // unchanged (parked): no engine write, no transform pushed down the model
+        {
+            v.Node.GlobalPosition = p;
+            v.Node.Rotation = rot;
+            v.PlacedPos = p; v.PlacedRot = rot; v.Placed = true;
+        }
         _water.Craft(v, p);
         if (v.Destroyed) return;
         var flakMine = v.Flak != null && _guns.RenderFlak(v, s, rt, dt);

@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Numerics;
 using Drycastle.ShooterCore.Net;
+using Drycastle.ShooterCore.Wildlife;
 
 namespace Drycastle.ShooterCore.Mining;
 
@@ -13,8 +14,8 @@ public sealed record MineralFind(long PlayerId, string MineralId, DateTime AtUtc
 /// </summary>
 public sealed record MineralNode(byte Id, string MineralId, Vector3 Position);
 
-/// <summary>What the world is like for the rules of <see cref="MineralActivity"/>. Grows with the minerals that need it (a living phoenix for Pheonixite). <paramref name="HolyMassPeaceful"/>: a Holy Mass was completed with no pastor killed (<see cref="Citizens.HolyMassEvent.Peaceful"/>), for Holystone. <paramref name="Storm"/>: a thunderstorm is on (<see cref="Scenery.WeatherMachine.Storm"/>), for Thundernite.</summary>
-public readonly record struct MineralWorld(bool HolyMassPeaceful = false, bool Storm = false);
+/// <summary>What the world is like for the rules of <see cref="MineralActivity"/>. Grows with the minerals that need it (a living phoenix for Pheonixite). <paramref name="HolyMassPeaceful"/>: a Holy Mass was completed with no pastor killed (<see cref="Citizens.HolyMassEvent.Peaceful"/>), for Holystone. <paramref name="Storm"/>: a thunderstorm is on (<see cref="Scenery.WeatherMachine.Storm"/>), for Thundernite. <paramref name="Snow"/>: it is snowing (<see cref="Scenery.WeatherMachine.Snow"/>), for Frostbite.</summary>
+public readonly record struct MineralWorld(bool HolyMassPeaceful = false, bool Storm = false, bool Snow = false);
 
 /// <summary>
 /// When a mineral can be taken: every mineral brings its own criteria (Thundernite only in a storm, Pheonixite once a phoenix drops it), so there is no global respawn rule.
@@ -26,6 +27,7 @@ public static class MineralActivity
     {
         ["holystone"] = w => w.HolyMassPeaceful,
         ["thundernite"] = w => w.Storm,
+        ["frostbite"] = w => w.Snow,
     };
 
     /// <summary>Whether a node of this mineral can be taken now.</summary>
@@ -33,7 +35,7 @@ public static class MineralActivity
 }
 
 /// <summary>How an attempt to take a mineral ended.</summary>
-public enum MineralPickResult : byte { Ok, UnknownNode, TooFar, Inactive, AlreadyFound, NotStored }
+public enum MineralPickResult : byte { Ok, UnknownNode, TooFar, Inactive, AlreadyFound, NotStored, UnderIce }
 
 /// <summary>The constants of taking a mineral and the codecs of its events (kinds 111-113).</summary>
 public static class MineralRules
@@ -46,6 +48,26 @@ public static class MineralRules
     public const float LatencySlackMetres = 1.5f;
     /// <summary>How far (metres, up or down, feet to node) a player may be from a node: every node sits at foot level (ground, deck, gallery floor), so a floor below never reaches it.</summary>
     public const float ReachUpDownMetres = 2f;
+    /// <summary>A node in a frozen water body (<see cref="Waters.Water.UnderIce"/>) cannot be taken while any intact ice cell is within this (m, flat) of it: the hole must be about a player wide.</summary>
+    public const float UnderIceRadiusM = 1f;
+
+    /// <summary>The Mineral a killed player may leave.</summary>
+    public const string BloodstoneId = "bloodstone";
+    /// <summary>The chance that an enemy player's death leaves a Bloodstone.</summary>
+    public const double BloodstoneChance = 0.01;
+
+    /// <summary>A player was killed by an enemy player at <paramref name="at"/> (the ground there): with <see cref="BloodstoneChance"/> a Bloodstone lies there. Null: nothing.</summary>
+    public static MineralDrop? RollBloodstone(Random rng, Vector3 at) => rng.NextDouble() < BloodstoneChance ? new MineralDrop(BloodstoneId, at, 0) : null;
+
+    /// <summary>Whether a node of this mineral is used up by the first player who takes it (Bloodstone); any other stays for the next player.</summary>
+    public static bool TakenByOne(string mineralId) => mineralId == BloodstoneId;
+
+    /// <summary>The Mineral of a bunker full of killed players.</summary>
+    public const string NaziumId = "nazium";
+    /// <summary>The corpses from kills that lie in one bunker when Nazium appears there, once a round.</summary>
+    public const int NaziumCorpses = 6;
+    /// <summary>Seconds Nazium stands before it burns away.</summary>
+    public const double NaziumSeconds = 120;
 
     public static int IndexOf(string mineralId) => Minerals.All.ToList().FindIndex(m => m.Id == mineralId);
 
@@ -159,15 +181,17 @@ public sealed class MineralBook
     public int Finders(string mineralId) => _finders.GetValueOrDefault(mineralId);
 
     /// <summary>
-    /// Whether and how a player can take a node's mineral: the node's rule says active, the player is within reach (flat) and has not found it. Does not record anything.
+    /// Whether and how a player can take a node's mineral: the node's rule says active, the player is within reach (flat), has not found it and the node is not under ice
+    /// (<paramref name="underIce"/>: <see cref="Waters.Water.UnderIce"/> at the node, any mineral). Does not record anything.
     /// </summary>
-    public MineralPickResult Check(long playerId, MineralNode? node, bool active, Vector3 player, float slack = MineralRules.LatencySlackMetres)
+    public MineralPickResult Check(long playerId, MineralNode? node, bool active, Vector3 player, float slack = MineralRules.LatencySlackMetres, bool underIce = false)
     {
         if (node == null) return MineralPickResult.UnknownNode;
         var dx = node.Position.X - player.X;
         var dz = node.Position.Z - player.Z;
         if (MathF.Sqrt(dx * dx + dz * dz) > MineralRules.ReachMetres + slack || MathF.Abs(node.Position.Y - player.Y) > MineralRules.ReachUpDownMetres) return MineralPickResult.TooFar;
         if (!active) return MineralPickResult.Inactive;
-        return Has(playerId, node.MineralId) ? MineralPickResult.AlreadyFound : MineralPickResult.Ok;
+        if (Has(playerId, node.MineralId)) return MineralPickResult.AlreadyFound;
+        return underIce ? MineralPickResult.UnderIce : MineralPickResult.Ok;
     }
 }

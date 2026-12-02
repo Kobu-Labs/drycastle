@@ -219,6 +219,17 @@ def test_water_ground_areas_of_a_water_kind_are_bodies_and_long_ones_are_rivers(
 OX, OY = -500000.0, -1100000.0  # the synthetic origin (see tests/synthetic.py)
 
 
+def test_max_depths_deepen_the_one_body_a_point_lies_in() -> None:
+    terrain = make_terrain()
+    r = rules()
+    r["max_depths"] = [{"at": [OX + 135, OY + 75], "max_depth_m": 3.0}]
+    areas = [parcel("A-0001", "water", box(20, 60, 50, 90)), parcel("A-0002", "water", POND)]
+    depths = {b.id: b.max_depth_m for b in plan_water(areas, terrain, None, r, origin=[OX, OY]).bodies}
+    assert depths["A-0002"] == pytest.approx(3.0, abs=0.01)
+    assert depths["A-0001"] <= r["pond"]["max_depth_m"]
+    assert plan_water(areas, terrain, None, r).bodies[1].max_depth_m <= r["pond"]["max_depth_m"]  # no origin: not used
+
+
 def _parse(d):
     from drycastle_pipeline.edits.schema import parse
 

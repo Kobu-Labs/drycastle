@@ -12,6 +12,9 @@ public sealed class HouseReplica
 
     public HouseReplica(HouseGrid grid) { Cells = new HouseCells(grid); }
 
+    /// <summary>A replica that follows ops on cells somebody else owns (an ice tile: the sheet's own <see cref="HouseCells"/>).</summary>
+    public HouseReplica(HouseCells cells) { Cells = cells; }
+
     public HouseCells Cells { get; }
     public HouseGrid Grid => Cells.Grid;
     /// <summary>A desync was seen and a 243 asked for: 242s are ignored until it is in (the 243 holds them).</summary>

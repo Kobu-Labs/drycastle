@@ -13,6 +13,7 @@ formatting is fixed, so git diffs stay small. Version 1::
      "zone_cuts": {"ZC-0001": {"kind": "deer", "polygon": [[x, y], ...]}},
      "cables":  {"C-0001": {"from": "o-0012", "to": "o-0015"}},
      "mineral_nodes": {"MN-0001": {"mineral": "smetiskomite", "position": [x, y]}},
+     "soccer_pitches": {"SP-0001": {"position": [x, y], "yaw_deg": 12.5, "length": 60, "width": 36, "goal_width": 5, "goal_height": 2}},
      "ground_types": {"meadow": {"attributes": {"colours": ["#7aa860"]}},
                       "my_dunes": {"attributes": {"colours": ["#d8c38a"], "recipe": "field"}}}}
 
@@ -137,6 +138,14 @@ or more digits; see edits/zones.py). The user never sees these as zones.
     z                   optional metres on the terrain's datum (as an object's ``z``): a spot above the ground (a platform, a roof); omitted = the terrain height.
     Exported to ``mineral_nodes.json`` (``export.docs.build_mineral_nodes``), read by the game server (``MineralNodeFile``). Needs the next make export.
 
+``soccer_pitches`` (the Pitch of the Soccer event, GLOSSARY "Pitch": a flat rectangle with a goal at each end; by ID ``SP-`` and 4 digits; the key is only written when there are any)
+    position            [x, y] absolute EPSG:5514 metres: the centre spot.
+    yaw_deg             optional direction of the pitch's length axis (the +x end, the Home side attacks it), degrees counter-clockwise from east on the map; default 0.
+    length, width       optional metres, positive; default 60 and 36.
+    goal_width          optional metres, positive and at most ``width``; default 5.
+    goal_height         optional metres, positive; default 2.
+    Exported to ``soccer_pitch.json`` (``export.docs.build_soccer_pitches``; z = the terrain height at the centre), read by the game server (``SoccerPitchFile``). Needs the next make export.
+
 ``cables`` (the wires strung between two placed utility poles, or from a pole to a house connector;
 drawn by the game, see docs/utility-poles.md)
     from, to            ids of two different placed objects: utility poles (``prim:pole_*``) or
@@ -213,9 +222,12 @@ HOUSE_COLOUR_TYPES = ("brick_red", "brick_white", "concrete", "brick_wall")
 # Columns a fence can be given instead of its type's own (fencestyles.COLUMN_STYLES).
 COLUMN_TYPES = ("none", "wood_post", "metal_post", "brick_red", "brick_white", "stone", "concrete")
 
-TOP_KEYS = ("version", "parcels", "objects", "groups", "ground_patches", "zones", "zone_cuts", "cables", "ground_types", "paths", "mineral_nodes")
+TOP_KEYS = ("version", "parcels", "objects", "groups", "ground_patches", "zones", "zone_cuts", "cables", "ground_types", "paths", "mineral_nodes", "soccer_pitches")
 OUTLINE_OVERLAP_M2 = 0.01  # two edited parcel outlines may touch, or overlap by less than this
 MINERAL_NODE_KEYS = ("mineral", "position", "z")
+# Metres a pitch gets for a size it leaves out (the same defaults as ShooterCore/Soccer/SoccerPitchFile.cs and export.docs.build_soccer_pitches).
+SOCCER_PITCH_DEFAULTS = {"length": 60.0, "width": 36.0, "goal_width": 5.0, "goal_height": 2.0}
+SOCCER_PITCH_KEYS = ("position", "yaw_deg", "length", "width", "goal_width", "goal_height")
 PATH_KEYS = ("points", "width_m", "closed")
 PATH_WIDTH_M = (0.3, 4.0)  # a footpath is this wide (metres); wider is a road
 PARCEL_KEYS = ("fence", "ground_type", "outline", "objects")  # "objects" only so a file of the old shape still validates; see parse()
@@ -247,6 +259,7 @@ _ZONE_ID = re.compile(r"Z-\d{4,}")
 _PATH_ID = re.compile(r"PA-\d{4,}")
 _MINERAL_NODE_ID = re.compile(r"MN-\d{4,}")
 _MINERAL_ID = re.compile(r"[a-z][a-z0-9_]{0,31}")
+_SOCCER_PITCH_ID = re.compile(r"SP-\d{4,}")
 _ZONE_CUT_ID = re.compile(r"ZC-\d{4,}")
 _GROUND_TYPE = re.compile(r"[a-z][a-z0-9_]*")
 _GROUND_NAME = re.compile(r"[a-z][a-z0-9_]{0,%d}" % (GROUND_NAME_MAX - 1))
@@ -277,6 +290,7 @@ class Edits:
     cables: dict[str, dict] = field(default_factory=dict)
     ground_types: dict[str, dict] = field(default_factory=dict)
     mineral_nodes: dict[str, dict] = field(default_factory=dict)  # static mineral nodes (export.docs.build_mineral_nodes)
+    soccer_pitches: dict[str, dict] = field(default_factory=dict)  # Soccer event pitches (export.docs.build_soccer_pitches)
 
 
 @dataclass(frozen=True)
@@ -652,6 +666,28 @@ def _check_mineral_nodes(nodes: dict, errors: list[str]) -> None:
             errors.append(f"{path}.z: must be a number")
 
 
+def _check_soccer_pitches(pitches: dict, errors: list[str]) -> None:
+    for pid, entry in pitches.items():
+        path = f"soccer_pitches.{pid}"
+        if not _SOCCER_PITCH_ID.fullmatch(pid):
+            errors.append(f"{path}: soccer pitch IDs look like SP-0001")
+        if not _is_dict(entry, path, errors):
+            continue
+        _unknown_keys(entry, SOCCER_PITCH_KEYS, path, errors)
+        if "position" not in entry:
+            errors.append(f"{path}.position: required")
+        else:
+            _check_point(entry["position"], f"{path}.position", errors)
+        if "yaw_deg" in entry and not _is_num(entry["yaw_deg"]):
+            errors.append(f"{path}.yaw_deg: must be a number")
+        for key in ("length", "width", "goal_width", "goal_height"):
+            if key in entry:
+                _check_positive(entry[key], f"{path}.{key}", errors)
+        w, gw = entry.get("width", SOCCER_PITCH_DEFAULTS["width"]), entry.get("goal_width", SOCCER_PITCH_DEFAULTS["goal_width"])
+        if _is_num(w) and _is_num(gw) and gw > w:
+            errors.append(f"{path}.goal_width: must not exceed width")
+
+
 def cable_pair(entry: dict) -> tuple[str, str]:
     """The two pole ids of a cable, in a fixed order (a cable has no direction)."""
     a, b = str(entry["from"]), str(entry["to"])
@@ -834,6 +870,9 @@ def validate(doc: object) -> list[str]:
     mineral_nodes = doc.get("mineral_nodes", {})
     if _is_dict(mineral_nodes, "mineral_nodes", errors):
         _check_mineral_nodes(mineral_nodes, errors)
+    soccer_pitches = doc.get("soccer_pitches", {})
+    if _is_dict(soccer_pitches, "soccer_pitches", errors):
+        _check_soccer_pitches(soccer_pitches, errors)
     return errors
 
 
@@ -864,6 +903,7 @@ def parse(doc: object) -> Edits:
         cables=copy.deepcopy(doc.get("cables", {})),
         ground_types=copy.deepcopy(doc.get("ground_types", {})),
         mineral_nodes=copy.deepcopy(doc.get("mineral_nodes", {})),
+        soccer_pitches=copy.deepcopy(doc.get("soccer_pitches", {})),
     )
 
 
@@ -900,6 +940,8 @@ def dump_text(edits: Edits) -> str:
         doc["ground_types"] = edits.ground_types
     if edits.mineral_nodes:  # likewise
         doc["mineral_nodes"] = edits.mineral_nodes
+    if edits.soccer_pitches:  # likewise
+        doc["soccer_pitches"] = edits.soccer_pitches
     errors = validate(doc)
     if errors:
         raise EditsError(errors)

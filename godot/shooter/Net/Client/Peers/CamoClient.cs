@@ -29,6 +29,9 @@ public sealed class CamoClient
     /// <summary>The local player's own Camouflage as the server last announced it, or null before that (the Equipment screen's figure).</summary>
     public CamoSpec? OwnLook => _looks.TryGetValue(_ctx.MyId, out var look) ? look : null;
 
+    /// <summary>The player's look as the server last announced it, or null.</summary>
+    public CamoSpec? LookOf(ushort player) => _looks.TryGetValue(player, out var look) ? look : null;
+
     /// <summary>Puts the player's look on a character, if it is known (it may arrive before the character is made).</summary>
     public void Dress(CharacterView view, ushort player)
     {

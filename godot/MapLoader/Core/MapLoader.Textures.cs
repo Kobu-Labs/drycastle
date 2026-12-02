@@ -57,9 +57,10 @@ public sealed partial class MapLoader
     void ApplyMaterial(MeshInstance3D mi, string name)
     {
         var (baseName, texture) = SplitTexNode(name);
-        if (texture != null && TextureMaterial(texture) is { } mat) mi.MaterialOverride = mat;
+        if (texture != null && baseName == "detail_patches" && GroundSnowMaterial(texture) is { } ground) mi.MaterialOverride = ground; // the ground under the snow (#514)
+        else if (texture != null && TextureMaterial(texture) is { } mat) mi.MaterialOverride = mat;
         else if (texture == null && TreeCutProps(baseName, mi.Mesh)) mi.MaterialOverride = PropsCutMaterial();
-        else FixMaterials(mi);  // an unknown texture falls back to the tint as a flat colour
+        else mi.MaterialOverride = SnowMaterialOf(baseName); // an unknown texture falls back to the tint as a flat colour; the outside takes the snow, a house's floor does not (#514)
     }
 
     void ReadTextureManifest()
@@ -90,7 +91,7 @@ public sealed partial class MapLoader
         }
         var file = Path.GetFullPath(Path.Combine(AssetsDir, rel));
         if (_textureMaterials.TryGetValue(file, out var cached)) return cached;
-        var image = File.Exists(file) ? Image.LoadFromFile(file) : null;
+        using var image = File.Exists(file) ? Image.LoadFromFile(file) : null; // the texture holds a copy on the GPU, not the image
         if (image == null || image.IsEmpty())
         {
             if (_missingTextures.Add(id)) Warn($"texture '{id}': cannot load {file}; drawn flat");

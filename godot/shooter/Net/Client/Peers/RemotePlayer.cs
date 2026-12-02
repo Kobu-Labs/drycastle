@@ -28,6 +28,8 @@ public sealed class RemotePlayer
     public Vector3 TumbleLast;
     /// <summary>The span the server's positions covered (the net smoke's "remote moved" check).</summary>
     public NVec3 Min = new(float.MaxValue), Max = new(float.MinValue);
+    /// <summary>The name tag node, kept so a frame does not list the children.</summary>
+    public Label3D? Tag;
 
     /// <summary>The driver's own picture of this body thrown by the vehicle they drive, shown before the server's kill arrives (#411).</summary>
     public readonly ThrowGuess Guess = new();
@@ -50,4 +52,14 @@ public sealed class RemotePlayer
     public ItemDef? Binoculars;
     /// <summary>The squad whose name the name tag shows after the name (0: none); the tag is rebuilt when it changes (#379).</summary>
     public byte TagSquad;
+    /// <summary>The name tag's shown state as last set (null: not set yet): it is written on a change only.</summary>
+    public bool? TagShows;
+    public bool TagTinted;
+    /// <summary>
+    /// What <c>RemotesClient.TumbleRemote</c> last wrote to <see cref="Node"/> (place, turn) and <see cref="View"/> (the thrown offset): a player who stands still is not written
+    /// again every frame. <see cref="Placed"/> false writes it next frame: something else moved the body meanwhile (a fling, the seat, the pounce).
+    /// </summary>
+    public Vector3 PlacedAt;
+    public Basis PlacedBasis;
+    public bool Placed, PlacedThrown;
 }

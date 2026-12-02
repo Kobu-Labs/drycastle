@@ -29,10 +29,20 @@ internal sealed class ClientSound
     /// <summary>The id of the weapon at <paramref name="index"/> in weapons.json; empty when there is none.</summary>
     public string WeaponId(int index) => _ctx.Weapons?.Weapons.ElementAtOrDefault(index)?.Id ?? "";
 
+    string[]? _shotEvents;
+
+    /// <summary>The sound event id of a weapon's shot ("shot.ak47"), built once per weapon, not per shot.</summary>
+    string ShotEvent(byte weapon)
+    {
+        var n = _ctx.Weapons?.Weapons.Count ?? 0;
+        if (_shotEvents == null || _shotEvents.Length != n) _shotEvents = new string[n];
+        return weapon < n ? _shotEvents[weapon] ??= SoundRules.Event("shot", WeaponId(weapon)) : SoundRules.Event("shot", "");
+    }
+
     public void Shot(ShotMsg sh, bool melee)
     {
         if (!Sfx.Enabled) return;
-        var id = SoundRules.Event("shot", WeaponId(sh.Weapon));
+        var id = ShotEvent(sh.Weapon);
         if (sh.Shooter == _ctx.MyId) Sfx.Play2D(id); else Sfx.Play3D(id, sh.Origin.ToGodot());
         if (!melee) Sfx.Play3D("impact", sh.End.ToGodot());
     }

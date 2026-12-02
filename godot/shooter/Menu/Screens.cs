@@ -1,13 +1,34 @@
+using System.Runtime.InteropServices;
 using Godot;
 
 namespace Drycastle.Shooter.Menu;
 
 public static class App
 {
+    /// <summary>Raised by <see cref="Quit"/> just before the process ends: the client says goodbye to the server here.</summary>
+    public static event Action? Exiting;
+
+    /// <summary>
+    /// The player quits (menu or window close): settings saved, the server told, then the process ends at once.
+    /// Godot's own teardown is skipped: it crashed in the renderer cleanup and the core dump froze the window for half a minute (#508).
+    /// </summary>
     public static void Quit(Node n)
     {
         GameSettings.SaveWindowSize();
-        n.GetTree().Quit();
+        try { Exiting?.Invoke(); }
+        catch (Exception e) { GD.PrintErr($"quit: {e.Message}"); }
+        HardExit(0);
+    }
+
+    [DllImport("libc", EntryPoint = "_exit")] static extern void PosixExit(int code);
+    [DllImport("kernel32")] static extern IntPtr GetCurrentProcess();
+    [DllImport("kernel32")] static extern bool TerminateProcess(IntPtr process, uint code);
+
+    static void HardExit(int code)
+    {
+        Console.Out.Flush();
+        if (OperatingSystem.IsWindows()) TerminateProcess(GetCurrentProcess(), (uint)code);
+        else PosixExit(code);
     }
 }
 

@@ -190,7 +190,7 @@ public sealed class PetKeeper : IAnimalHits
         if (home is not { } h) return Spawned.NoGround;
         var species = pinned ?? _cfg.Pick(_animals, _rng.NextDouble());
         var (yaw, seed) = ((float)_rng.NextDouble() * MathF.Tau, _rng.Next());
-        var variant = pinnedVariant ?? _rng.Next(_animals.Animals[species].VariantCount);
+        var variant = pinnedVariant ?? _animals.Animals[species].PickVariant(_rng);
         // a pen is whole parcels, houses and all: the spot must have room for this pet's body (not inside a building), else another point
         var radius = _animals.Animals[species].BodyRadiusOf(variant);
         for (var attempt = 0; attempt < 30 && !world.Fits(h.X, h.Y, radius); attempt++)

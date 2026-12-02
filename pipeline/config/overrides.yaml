@@ -136,6 +136,17 @@ buildings:
     roof: flat
     height_m: 3.9
 
+  # P-1083 (G-0434): football clubhouse by the village pitch, with the covered stand (four concrete tiers, benches,
+  # green canopy "FC SUCHOHRAD", yellow rail) in front of its pitch side, outside the footprint. Owner's photos of
+  # 2026-12-02; every size guessed (no camera fit). Model: pipeline/src/drycastle_pipeline/buildings/landmarks/football_club.py.
+  w378920473:
+    model: football_club
+    wall_colour: "#aaa8a0"
+    roof_colour: "#808486"
+    levels: 1
+    roof: flat
+    height_m: 4.4
+
   # P-0028 (G-0001): old village house, street gable to the road, grey-white weathered render, orange-red
   # clay tile, steep (about 47 degrees) roof. Eave about 3.0 m, ridge about 6.6 m, scaled from one Street
   # View frame. The attic has two small windows in the gable, so it is one storey plus attic. Openings
