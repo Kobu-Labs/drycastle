@@ -21,6 +21,9 @@ public static class PeasantBody
     /// <summary>The pack's recolour (an atlas under synty/) of a look: 5 palettes in 3 variants.</summary>
     public static string AtlasFor(uint hash) => $"fantasy-characters/textures/PolygonFantasyCharacters_0{1 + (hash >> 12) % 5}_{"ABC"[(int)((hash >> 16) % 3)]}.png";
 
+    /// <summary>Every atlas <see cref="AtlasFor"/> can pick (5 palettes in 3 variants): what a warm-up loads.</summary>
+    public static readonly string[] AllAtlases = Enumerable.Range(1, 5).SelectMany(p => "ABC".Select(v => $"fantasy-characters/textures/PolygonFantasyCharacters_0{p}_{v}.png")).ToArray();
+
     /// <summary>A library of the named pack clips (a name that is not baked is left out; SyntyLib logs it).</summary>
     public static AnimationLibrary Library(IEnumerable<string> names)
     {

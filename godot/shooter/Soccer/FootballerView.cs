@@ -1,6 +1,7 @@
 using Godot;
 using Drycastle.Shooter.Citizens;
 using Drycastle.Shooter.Models;
+using Drycastle.Shooter.Weapons;
 using Drycastle.ShooterCore.Citizens;
 using Drycastle.ShooterCore.Soccer;
 
@@ -40,6 +41,11 @@ public sealed partial class FootballerView : Node3D
             new[] { Idle(s), Hold(s), Run(s), Sprint(s), Kneel(s), KneelLoop(s), KnockBegin, KnockLoop, Crying }.Concat(Deaths).Concat(Cheers(s));
     }
 
+    public const string KitShaderPath = "res://shaders/footballer_kit.gdshader";
+
+    /// <summary>Every clip a Footballer of either body can play (what a warm-up loads).</summary>
+    public static IEnumerable<string> AllClips => Clips.All("masc").Concat(Clips.All("femn")).Distinct();
+
     /// <summary>Jogging is the run clip slowed (the clip is about the 4 m/s of a dribble; a jog is 3.2).</summary>
     const float JogScale = 0.8f;
     /// <summary>The jersey in the rest pose (a T-pose, 1.82 m tall, hips at 0.88 m, neck at about 1.5 m): waist up to the neck, across to mid upper arm.</summary>
@@ -48,6 +54,36 @@ public sealed partial class FootballerView : Node3D
     static readonly Dictionary<Mesh, Mesh?> JerseyMeshes = new();
     static readonly Dictionary<(ulong Texture, uint Colour), ShaderMaterial> KitMaterials = new();
     static Shader? _kitShader;
+
+    /// <summary>
+    /// Starts reading what the first Footballers need off the main thread: the peasant models, every clip, every atlas (<see cref="SyntyLib.Prefetch"/>). Without it the first
+    /// match spawns twelve bodies in one frame and each reads its model, about eighteen clip files and an atlas from disk.
+    /// </summary>
+    public static void Prefetch(CitizensConfig cfg) => SyntyLib.Prefetch(cfg.Models.Select(m => m.File), AllClips, PeasantBody.AllAtlases);
+
+    /// <summary>
+    /// The load-time steps that leave nothing for the first match to build the slow way: the kit shader, each peasant model with its clips, its jersey mesh and kit material (a
+    /// throwaway body per model), then the atlases. One step each, so the loading screen keeps drawing. None without a display or the pack.
+    /// </summary>
+    public static List<(string Name, Action Run)> WarmSteps(CitizensConfig cfg, SoccerKits kits)
+    {
+        var steps = new List<(string Name, Action Run)>();
+        if (!ShotFx.Enabled || cfg.Models.Count == 0) return steps;
+        steps.Add(("footballer kit shader", () => _kitShader ??= GD.Load<Shader>(KitShaderPath)));
+        foreach (var def in cfg.Models)
+        {
+            var d = def;
+            steps.Add(("footballer " + d.File, () =>
+            {
+                var h = PeasantBody.HashOf(1);
+                var body = new FootballerView(h, PeasantBody.IsFemale(d) ? "femn" : "masc");
+                body.Build(d, h, kits.Home);
+                body.Free(); // it was never in the tree: only the caches (model, clips, jersey mesh, kit material) stay
+            }));
+        }
+        steps.Add(("footballer atlases", () => { foreach (var a in PeasantBody.AllAtlases) SyntyLib.WarmAtlas(a); }));
+        return steps;
+    }
 
     readonly uint _hash;
     readonly string _sex;
@@ -88,7 +124,7 @@ public sealed partial class FootballerView : Node3D
     /// <summary>Puts the kit shader on every mesh of the model, over the atlas the model came with.</summary>
     static void Dress(Node3D model, Color jersey)
     {
-        _kitShader ??= GD.Load<Shader>("res://shaders/footballer_kit.gdshader");
+        _kitShader ??= GD.Load<Shader>(KitShaderPath);
         if (_kitShader == null) return;
         foreach (var mi in model.FindChildren("*", "MeshInstance3D", true, false).OfType<MeshInstance3D>())
         {

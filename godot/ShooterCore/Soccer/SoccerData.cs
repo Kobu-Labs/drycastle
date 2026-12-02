@@ -83,6 +83,8 @@ public sealed class SoccerConfig
     public float KeeperSaveChanceFootballer { get; set; } = 0.65f;
     public float KeeperHoldSeconds { get; set; } = 1.5f;
 
+    /// <summary>Both teams run onto the pitch from this far outside its +y touchline (the stand side: the clubhouse stands on it) to their kickoff spots; 0 puts them on the spots at once.</summary>
+    public float WalkOnM { get; set; } = 4;
     public float CentreCircleM { get; set; } = 7;
     public float KickOffMinSeconds { get; set; } = 2.5f;
     public float KickOffMaxSeconds { get; set; } = 12;
@@ -148,6 +150,7 @@ public sealed class SoccerFile : IVersioned
             throw new DataFileException($"{F}: match: shoot, pass and clear speeds, ball_roll_decel, gravity and ball_max_speed are positive, pass_speed_min not above pass_speed_max");
         if (!(m.MatchSeconds > 0) || !(m.GoalSeconds >= 0) || !(m.KickOffMaxSeconds >= m.KickOffMinSeconds) || !(m.FetchMaxM > 0) || !(m.OutMaxSeconds > 0))
             throw new DataFileException($"{F}: match: goal_seconds is not negative, kick_off_max_seconds not below kick_off_min_seconds, fetch_max_m and out_max_seconds positive");
+        if (!(m.WalkOnM >= 0)) throw new DataFileException($"{F}: match.walk_on_m is not negative");
         return f;
     }
 }
