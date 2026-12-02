@@ -59940,6 +59940,19 @@
    ]
   }
  },
+ "soccer_pitches": {
+  "SP-0001": {
+   "goal_height": 2.44,
+   "goal_width": 7.32,
+   "length": 82.3,
+   "position": [
+    -588690.75,
+    -1250217.62
+   ],
+   "width": 40.5,
+   "yaw_deg": 4.3
+  }
+ },
  "version": 1,
  "zone_cuts": {
   "ZC-0001": {

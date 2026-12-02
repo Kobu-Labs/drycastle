@@ -121,6 +121,20 @@ public sealed class SoccerMatch
         if (Phase == SoccerPhase.KickOff) _fsm.Enter(SoccerPhase.Play);
     }
 
+    /// <summary>The ball moves, in steps of at most &lt;see cref="BallSubstepM"/&gt; so a hard shot cannot pass through a post or the crossbar, and rebounds off them.</summary>
+    void StepBall(float dt)
+    {
+        var speed = Ball.Loose ? MathF.Sqrt(Ball.Velocity.LengthSquared() + Ball.VerticalSpeed * Ball.VerticalSpeed) : 0;
+        var n = Math.Clamp((int)MathF.Ceiling(speed * dt / BallSubstepM), 1, 32);
+        for (var i = 0; i < n; i++)
+        {
+            Ball.Step(dt / n, _cfg);
+            Ball.Rebound(Pitch, _cfg);
+        }
+    }
+
+    const float BallSubstepM = 0.08f;
+
     /// <summary>A hit killed the Footballer. False when it was already dead.</summary>
     public bool Kill(int index, ushort by)
     {
@@ -141,7 +155,7 @@ public sealed class SoccerMatch
         _time += dt;
         _fsm.Tick(dt);
         foreach (var f in _all) f.Tick(dt);
-        Ball.Step(dt, _cfg);
+        StepBall(dt);
         if (Phase is SoccerPhase.KickOff or SoccerPhase.Play or SoccerPhase.Out && Ball.Possession != BallPossession.Held && Ball.Height < Pitch.GoalHeight)
         {
             var side = Pitch.GoalCrossed(_ballBefore, Ball.Position);
