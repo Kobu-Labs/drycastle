@@ -1113,6 +1113,25 @@ stateDiagram-v2
 - **PlayerLog**: Another player's log, opened from a name. Esc goes up to My Log; another tab keeps it parked on the first tab.
 - **Rewards**: The asker's own progress to the collection tiers and what each gives (#473); another player's log stays parked on the first tab.
 
+## Ice.Phase
+
+The ice of the water bodies over the year: none, fading in while it snows, whole, melting away when the snow stops.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Open
+    Open --> Freezing
+    Freezing --> Frozen
+    Frozen --> Thawing
+    Thawing --> Open
+    Thawing --> Freezing
+```
+
+- **Open**: No ice: every cell removed, the water reads as water. Snow starts the freeze.
+- **Freezing**: Every cell whole again at once (also after a thaw: full restore); the countdown is freeze_fade_s, the client's fade-in. Ends in Frozen even if the snow stops.
+- **Frozen**: Whole (or as carved). Holes stay until it thaws. The snow stopping starts the thaw.
+- **Thawing**: Cells melt along the thaw plan; the countdown is its total time. Snow returning restores everything and goes to Freezing.
+
 ## Interact.Hold
 
 One hold of the interact key at a crate or a rozhlas set: idle, charging toward the send, sent once and waiting for the key to be released.

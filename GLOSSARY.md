@@ -292,6 +292,14 @@ _Avoid_: lay down, crawl
 A lake, pond or river area from the map pipeline (`water.json`), with a surface height and a bed under it (see Bed). Its depth varies across the body. In deep water the shooter floats at the surface and swims; in shallow water it wades; the amphibious transport floats on it.
 _Avoid_: pond (alone), lake (alone), pool
 
+**Ice sheet**:
+The ice of every water body, built at run time (never stored in the map) from the body's outline and depth grid: a layer of 0.25 m cells from 0.15 m below the water surface to 0.10 m above it, only where the water is at least 0.25 m deep, cut into fixed 64 m tiles. It is the voxel grid of house destruction (blasts carve it, no support pass), and where a cell is whole the ground there is the ice's top and not water. It forms while it snows (Open, Freezing, Frozen) and goes by Thaw. docs/ice.md, ADR 0048.
+_Avoid_: frozen water (the water body itself does not change), ice layer
+
+**Thaw**:
+The ice sheet melting when the snow stops, over 3 to 5 minutes, as a pure function of a seed and the holes at its start: a cell melts at its distance to the nearest seed cell or hole, times a step, plus a little noise. Every peer computes the same order, so only its start is sent. Snow coming back mid-thaw makes the ice whole again.
+_Avoid_: melt (alone), defrost
+
 **Bed**:
 The ground under a water body, carved into the terrain so walking, wading and the visible bottom agree. Its depth varies across the body (a per-body depth grid in `water.json`), and depth at a point is the surface minus the bed there.
 _Avoid_: riverbed (alone), floor, bottom
