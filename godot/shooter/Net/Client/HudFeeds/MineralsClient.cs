@@ -114,10 +114,10 @@ public sealed class MineralsClient
     public void Render()
     {
         // Thundernite is storm-glass: it is there only while a storm makes it active, and holds its small cloud up for as long
-        // Holystone likewise is there only while a peaceful Mass makes it active
+        // Holystone likewise is there only while a peaceful Mass makes it active, and Frostbite while it snows
         foreach (var v in _nodes.Values)
             if (v.Visual is ThundernitFx thundernite) { thundernite.Present = v.Active; thundernite.CloudForce = 1; }
-            else if (v.Visual is HolystoneFx) v.Visual.Visible = v.Active;
+            else if (v.Visual is HolystoneFx or FrostbiteFx) v.Visual.Visible = v.Active;
         _near = null;
         if (_nodes.Count == 0 || _ctx.Me == null || _ctx.Dead || _ctx.Driving) return;
         var at = _ctx.Me.GlobalPosition;
@@ -127,6 +127,7 @@ public sealed class MineralsClient
             if (!v.Active || _ranks.ContainsKey(v.Node.MineralId)) continue;
             var p = v.Visual.GlobalPosition;
             if (Mathf.Abs(p.Y - at.Y) > MineralRules.ReachUpDownMetres) continue;
+            if (_ctx.Water.UnderIce(new System.Numerics.Vector3(p.X, p.Y, p.Z), MineralRules.UnderIceRadiusM)) continue; // the server would refuse: break the ice first
             var d = new Vector2(p.X - at.X, p.Z - at.Z).Length();
             if (d <= best) { _near = id; best = d; }
         }

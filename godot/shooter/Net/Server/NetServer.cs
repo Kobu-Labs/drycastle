@@ -200,7 +200,7 @@ public partial class NetServer : Node
         _garage = new GarageServer(_ctx, Config.ArenaMode, Config.MapDir, _fleet.Cars, () => Config.Vehicles);
         _houses = new HouseDoorServer(_ctx, Config.ArenaMode, _fleet.Cars);
         _weather = new WeatherServer(_ctx, Config.WeatherData, _rng);
-        _minerals = new MineralsServer(_ctx, Config.Progression, () => _wildlife.Keeper.Drops, () => _areas.MineralNodes, () => _mass?.Event?.Peaceful == true, () => _weather.Storm, () => _weather.Snow);
+        _minerals = new MineralsServer(_ctx, Config.Progression, () => _wildlife.Keeper.Drops, () => _areas.MineralNodes, () => _mass?.Event?.Peaceful == true, () => _weather.Storm, () => _weather.Snow, Config.Water);
         _hunts = new HuntLogServer(_ctx, Config.Progression, Config.AnimalData, Config.Weapons, Config.Items, Config.CompanionData, _progress.Scores, _progress.WeaponKey,
             c => { _profiles.Send(c); _companions.FromProfile(c); if (c.Joined) _companions.SendRoster(c); });
         _sentries = new SentryWorld(_ctx, _targets, _damage.Deal, () => _shot.Query);

@@ -109,4 +109,4 @@ Seeds: every removed cell (a hole) and K = `thaw_seeds_per_tile` intact cells pe
 
 - Mesh with `IceMesher.Surface` (the replica reports changed tile positions from `IceReplica.Drain`; `IceWorldNode._Process` marks the colliders from them: hook the render there). Growth is cell by cell and solid at once; a look may fade a cell in.
 - `WaterClient` (swim ripples), `CorpsesClient` and `FlightClient` still use `Water.BodyAt`: on intact ice they would show wading or floating.
-- Frostbite sits on the bed of A-0007 and is taken only while it snows, through a hole in the ice: the hole is a removed cell (`sheet.Intact` false).
+- Frostbite sits on the bed of A-0007 and is taken only while it snows, through a hole in the ice: the hole is a removed cell (`sheet.Intact` false). **Under ice** (#515): `sheet.AnyIntact(body, x, z, r)` / `Water.UnderIce(p, r)` (point below the surface, an intact cell centre within `r` flat); `MineralsServer.OnPick` refuses a pick with `MineralPickResult.UnderIce` (r = `MineralRules.UnderIceRadiusM`, 1 m), for any node in a frozen body; `MineralsClient` shows no prompt there.

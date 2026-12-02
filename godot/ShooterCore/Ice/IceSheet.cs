@@ -155,6 +155,24 @@ public sealed class IceSheet
         return _byKey.TryGetValue((bi, gx >> 8, gy >> 8), out var t) && t.Cells.Solid((gx & 255) + IceConsts.TileCells * (gy & 255));
     }
 
+    /// <summary>
+    /// Whether any intact ice cell of <paramref name="body"/> has its centre within <paramref name="radius"/> (m, flat) of the Godot ground point (x, z): is there ice over a thing the size of
+    /// the circle (a hole must clear it all). Allocation-free; one lookup pair per cell of the circle's box.
+    /// </summary>
+    public bool AnyIntact(WaterBody body, float x, float z, float radius)
+    {
+        if (!float.IsFinite(x) || !float.IsFinite(z) || !(radius >= 0f)) return false;
+        int gx0 = (int)MathF.Floor((x - radius) / IceConsts.CellM), gx1 = (int)MathF.Floor((x + radius) / IceConsts.CellM);
+        int gy0 = (int)MathF.Floor((-z - radius) / IceConsts.CellM), gy1 = (int)MathF.Floor((-z + radius) / IceConsts.CellM);
+        for (var gy = gy0; gy <= gy1; gy++)
+            for (var gx = gx0; gx <= gx1; gx++)
+            {
+                var cx = Centre(gx); var cz = -Centre(gy);
+                if ((cx - x) * (cx - x) + (cz - z) * (cz - z) <= radius * radius && Intact(body, cx, cz)) return true;
+            }
+        return false;
+    }
+
     /// <summary>The top of <paramref name="body"/>'s ice (m): the dry ground an intact cell stands as.</summary>
     public static float TopY(WaterBody body) => body.SurfaceY + IceConsts.AboveM;
 
