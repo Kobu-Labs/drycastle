@@ -14,8 +14,8 @@ public static class DrawRangeRules
     public const float ObjectPerSizeM = 30f;
     /// <summary>A solid object at least this tall (m) is cover a player crouches behind ...</summary>
     public const float CoverHeightM = 0.8f;
-    /// <summary>... and is drawn out to at least this (m), so a far shooter never sees a player in the open where his cover stands.</summary>
-    public const float CoverM = 400f;
+    /// <summary>... and is drawn out to at least this (m), so a far shooter never sees a player in the open where his cover stands (600 m: past the range most fights are taken at).</summary>
+    public const float CoverM = 600f;
     /// <summary>Size (m) from which an object is a landmark (towers, poles, light poles, wreck stacks): never faded out.</summary>
     public const float LandmarkSizeM = 8f;
     /// <summary>The fade zone at the end of a range, as a share of the range (dithered, no hard pop).</summary>

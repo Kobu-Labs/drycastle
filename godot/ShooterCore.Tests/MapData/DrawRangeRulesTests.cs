@@ -23,7 +23,8 @@ public class DrawRangeRulesTests
     [Fact]
     public void SolidCoverIsDrawnToTheCoverRange()
     {
-        Assert.Equal(DrawRangeRules.CoverM, DrawRangeRules.ObjectRangeM(1f, 1f, 1f, solid: true));
+        Assert.Equal(600f, DrawRangeRules.ObjectRangeM(1f, 1f, 1f, solid: true));
+        Assert.Equal(600f, DrawRangeRules.ObjectRangeM(6f, 1.5f, 5f, solid: true)); // a 6 m solid pile: 300 m on size alone
         Assert.True(DrawRangeRules.ObjectRangeM(1f, 1f, 1f, solid: false) < DrawRangeRules.CoverM);
         Assert.True(DrawRangeRules.ObjectRangeM(1f, 0.3f, 1f, solid: true) < DrawRangeRules.CoverM); // too low to hide behind
     }
