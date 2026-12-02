@@ -3,6 +3,7 @@ using System.Text.Json;
 using Drycastle.MapLoader.Trees;
 using Drycastle.ShooterCore.Colliders;
 using Drycastle.ShooterCore.Data;
+using ClientProf = Drycastle.ShooterCore.Diagnostics.ClientProf;
 using Drycastle.ShooterCore.Fsm;
 using Drycastle.ShooterCore.Scenery;
 using Godot;
@@ -154,6 +155,7 @@ public sealed partial class MapLoader
     float _packSlack;
     int _packSettledCards;
     const float PackSkipStepM = 1f; // the most a settled step is trusted for, metres of focus movement
+    long _packLap; // the ClientProf mark the step's parts lap from (set by the MeadowStreamer before the step)
 
     /// <summary>True when pack trees are set up for this map (the pack, the config and the trees are there).</summary>
     public bool PackTreesActive => _packRoot != null;
@@ -753,6 +755,7 @@ public sealed partial class MapLoader
         {
             // nothing to build or hand over and no threshold within reach of the focus since the last full step: only the cut follows it
             TreeCutShaders.Set(focus, _packCutR, c.FadeM, _packUnderCutR, u.FadeM, _packCardCutR, c.FadeM, _packUnderFarCutR, u.FarFadeM);
+            _packLap = ClientProf.Lap(ClientProf.S.PackCut, _packLap);
             return;
         }
         var slack = PackSkipStepM; // the least distance of a tile to any of its thresholds (with no lead, every one is a distance to the focus)
@@ -813,6 +816,7 @@ public sealed partial class MapLoader
             }
             foreach (var key in _packScratch) FreePackTile(_packCardTiles, key);
         }
+        _packLap = ClientProf.Lap(ClientProf.S.PackPlan, _packLap);
 
         foreach (var (_, _, kind, tx, ty) in _packWanted)
         {
@@ -833,12 +837,14 @@ public sealed partial class MapLoader
                     break;
             }
         }
+        _packLap = ClientProf.Lap(ClientProf.S.PackStart, _packLap);
 
         if (_packJobs > 0)
         {
             foreach (var t in _packTiles.Values) foreach (var (kind, l) in t.Layers()) SettlePackLayer(l, kind);
             foreach (var t in _packCardTiles.Values) foreach (var (kind, l) in t.Layers()) SettlePackLayer(l, kind);
         }
+        _packLap = ClientProf.Lap(ClientProf.S.PackSettle, _packLap);
 
         var t0 = Stopwatch.GetTimestamp(); // at least one surface per call, then until the budget is spent (not a Stopwatch object: every frame)
         foreach (var (_, _, kind, tx, ty) in _packWanted)
@@ -852,6 +858,7 @@ public sealed partial class MapLoader
             if (l.Commit.Count == 0) l.State.Enter(PackLayerState.Ready);
             if (Stopwatch.GetElapsedTime(t0).TotalMilliseconds >= c.BudgetMs) break;
         }
+        _packLap = ClientProf.Lap(ClientProf.S.PackCommit, _packLap);
 
         foreach (var (key, t) in _packTiles)
         {
@@ -888,6 +895,7 @@ public sealed partial class MapLoader
         // every card built over the whole map: no baked tree is left for the camera (the shader collapses all of them), only for the sun's shadow
         SetBakedTreesShadowOnly(cardsOn && _packCardCutR >= CardWholeMapM);
         _packSettled = settled; _packSettledAt = here; _packSlack = slack; _packSettledCards = _packCardMaterial;
+        _packLap = ClientProf.Lap(ClientProf.S.PackCut, _packLap);
     }
 
     /// <summary>Sets a layer's node shown or hidden, only when that changes.</summary>

@@ -10,6 +10,7 @@ ROWS = ["fps", "frame_p50_ms", "frame_p99_ms", "frame_max_ms", "frames_over_33ms
         "gc_gen0", "gc_gen1", "gc_gen2", "gc_pause_ms", "rtt_ms", "loss_pct", "snaps_per_s", "snap_gap_max_ms", "reconciles", "pred_err_max_m",
         "in_kb_s", "out_kb_s", "remotes", "world_entities",
         "draws_visible", "draws_shadow", "draws_canvas", "prims_k_visible", "prims_k_shadow", "prims_k_canvas", "objects_visible", "objects_shadow", "objects_canvas"]
+NESTED = {"meadow_step", "pack_plan", "pack_start", "pack_settle", "pack_commit", "pack_cut"}  # the parts of world_stream, inside it (not taken out): left out of every sum
 NOT_IN_PROCESS = {"physics_all": ["predict", "reconcile"], "pre_draw": ["minimap_draw"]}  # the scopes that run outside the process pass, by the frame part they run in
 
 EVENT = re.compile(r"([A-Za-z0-9]+)=(-?[0-9.]+)\|([0-9.]+)")
@@ -73,11 +74,12 @@ def main():
             for k in row:
                 if k not in names: names.append(k)
     for k in names: line("  " + k, [fmt(med(s, k)) for _, _, s in runs])
-    line("  all scopes", [fmt(sum(med(s, k) or 0 for k in names)) if s else "-" for _, _, s in runs])
+    tops = [k for k in names if k not in NESTED]
+    line("  all scopes", [fmt(sum(med(s, k) or 0 for k in tops)) if s else "-" for _, _, s in runs])
     # the frame cap is off, so a faster run does per-frame work more often in a second: per frame is what compares between runs
     print("scopes, ms per frame (ms per second / fps)")
     for k in names: line("  " + k, [fmt(med(s, k) / med(v, "fps")) if s and med(s, k) is not None and med(v, "fps") else "-" for _, v, s in runs])
-    line("  all scopes", [fmt(sum(med(s, k) or 0 for k in names) / med(v, "fps")) if s and med(v, "fps") else "-" for _, v, s in runs])
+    line("  all scopes", [fmt(sum(med(s, k) or 0 for k in tops) / med(v, "fps")) if s and med(v, "fps") else "-" for _, v, s in runs])
     frames = [FRAME.get(p, [])[skip:] for p in args]
     if any(frames):
         # the parts tile the frame (sum ~1000 ms/s); "other" is a part less the scopes measured inside it, the work no scope names yet
@@ -90,7 +92,7 @@ def main():
         def other(f, s, part, inside):
             if not f or med(f, part) is None: return None
             return med(f, part) - sum(med(s, k) or 0 for k in inside)
-        line("  other process", [per_frame(f, v, other(f, s, "process_all", [k for k in names if k not in outside])) for f, (_, v, s) in zip(frames, runs)])
+        line("  other process", [per_frame(f, v, other(f, s, "process_all", [k for k in tops if k not in outside])) for f, (_, v, s) in zip(frames, runs)])
         for part, inside in NOT_IN_PROCESS.items():
             line("  other " + part.removesuffix("_all"), [per_frame(f, v, other(f, s, part, inside)) for f, (_, v, s) in zip(frames, runs)])
     allocs = [ALLOC.get(p, [])[skip:] for p in args]

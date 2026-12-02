@@ -392,7 +392,9 @@ public sealed partial class MapLoader
             else return;
             var pt = Drycastle.ShooterCore.Diagnostics.ClientProf.Begin();
             var t = Core.LoadTimers.Start();
+            var part = Drycastle.ShooterCore.Diagnostics.ClientProf.Begin(); // a begin inside world_stream: its parts are laps from here, world_stream keeps the whole
             Map.MeadowStep(focus);
+            Map._packLap = Drycastle.ShooterCore.Diagnostics.ClientProf.Lap(Drycastle.ShooterCore.Diagnostics.ClientProf.S.MeadowStep, part);
             var tm = Core.LoadTimers.Start();
             Map.PackTreeStep(focus, (float)delta);
             if (Core.LoadTimers.Enabled && Core.LoadTimers.Ms(Core.LoadTimers.Start() - t) > 20) GD.Print($"loadpart meadow {Core.LoadTimers.Ms(tm - t):F0} ms, pack trees {Core.LoadTimers.Ms(Core.LoadTimers.Start() - tm):F0} ms"); // the join-time report

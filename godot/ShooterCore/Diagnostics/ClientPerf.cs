@@ -51,10 +51,22 @@ public static class ClientProf
         HudOther,
         /// <summary>The minimap's redraw (runs after the process pass, with the deferred calls: in the frame's pre_draw, not process_all).</summary>
         MinimapDraw,
+        /// <summary>The parts of <see cref="WorldStream"/>, inside it and not taken out (world_stream stays the total, so these do not stack with it): the meadow step (MapLoader.Meadow.cs)...</summary>
+        MeadowStep,
+        /// <summary>...the pack trees' wanted tiles and the free pass (MapLoader.PackTrees.cs PackTreeStep)...</summary>
+        PackPlan,
+        /// <summary>...starting the workers (the tile inputs, the undergrowth's plan)...</summary>
+        PackStart,
+        /// <summary>...taking the finished jobs...</summary>
+        PackSettle,
+        /// <summary>...handing surfaces to the renderer within the budget...</summary>
+        PackCommit,
+        /// <summary>...and showing the layers in range, the cut radii and the cut shader (all of a settled step).</summary>
+        PackCut,
         Count,
     }
 
-    static readonly string[] Names = { "net", "players", "creatures", "vehicles", "projectiles", "view", "hud", "predict", "reconcile", "net_snapshot", "net_world", "net_events", "creatures_animals", "creatures_flocks", "creatures_citizens", "creatures_gang", "world_stream", "anim", "hud_other", "minimap_draw" };
+    static readonly string[] Names = { "net", "players", "creatures", "vehicles", "projectiles", "view", "hud", "predict", "reconcile", "net_snapshot", "net_world", "net_events", "creatures_animals", "creatures_flocks", "creatures_citizens", "creatures_gang", "world_stream", "anim", "hud_other", "minimap_draw", "meadow_step", "pack_plan", "pack_start", "pack_settle", "pack_commit", "pack_cut" };
     const int N = (int)S.Count;
     static readonly long[] Win = new long[N];
     /// <summary>Bytes the main thread allocated in each scope (the "client: perf alloc" line, not sent).</summary>
