@@ -25,6 +25,7 @@ public static class ObjectEdits
     static readonly Regex PatchRx = new("^GP-\\d{4,}$", RegexOptions.Compiled);
     static readonly Regex ZoneRx = new("^Z-\\d{4,}$", RegexOptions.Compiled);
     static readonly Regex ZoneCutRx = new("^ZC-\\d{4,}$", RegexOptions.Compiled);
+    static readonly Regex SoccerPitchRx = new("^SP-\\d{4,}$", RegexOptions.Compiled);
 
     /// <summary>The zone kinds the map knows (parcels.json `zone_kinds`; set by the editor). Empty: unknown, a zone's kind is not checked against the catalog.</summary>
     public static IReadOnlyCollection<string> ZoneKinds { get; set; } = Array.Empty<string>();
@@ -173,7 +174,7 @@ public static class ObjectEdits
     {
         var errs = new List<string>();
         if (!(root.GetValueOrDefault("version") is EditsFile.Num v && v.Text == "1")) errs.Add("version: must be 1");
-        foreach (var k in root.Keys) if (k is not ("version" or "parcels" or "objects" or "groups" or "ground_patches" or "zones" or "zone_cuts" or "cables" or "ground_types" or "paths" or "mineral_nodes")) errs.Add($"{k}: unknown key");
+        foreach (var k in root.Keys) if (k is not ("version" or "parcels" or "objects" or "groups" or "ground_patches" or "zones" or "zone_cuts" or "cables" or "ground_types" or "paths" or "mineral_nodes" or "soccer_pitches")) errs.Add($"{k}: unknown key");
         var seen = new Dictionary<string, string>(); // object id -> where it first appears, unique across the whole file
         if (root.TryGetValue("objects", out var top)) errs.AddRange(CheckObjects(top, "objects", seen));
         errs.AddRange(CheckParcels(root, seen));
@@ -185,6 +186,7 @@ public static class ObjectEdits
         errs.AddRange(CheckObjectOf(root, "cables", CheckCables));
         errs.AddRange(CheckObjectOf(root, "ground_types", GroundTypeEdits.Validate));
         errs.AddRange(CheckEntries(root, "paths", PathRx, "path IDs look like PA-0001", CheckPath));
+        errs.AddRange(CheckEntries(root, "soccer_pitches", SoccerPitchRx, "soccer pitch IDs look like SP-0001", CheckSoccerPitch));
         return errs;
     }
 
@@ -272,6 +274,23 @@ public static class ObjectEdits
         if (pe.TryGetValue("width_m", out var w) && !(Number(w) is double wm && wm >= 0.3 && wm <= 4.0))
             errs.Add($"{path}.width_m: must be a number of metres from 0.3 to 4");
         if (pe.TryGetValue("closed", out var cl) && cl is not bool) errs.Add($"{path}.closed: must be true or false");
+        return errs;
+    }
+
+    /// <summary>Mirror of edits/schema.py `_check_soccer_pitches`: a centre [x, y], an optional yaw_deg, positive sizes (the goal no wider than the pitch; omitted sizes are 36 wide, 5 goal).</summary>
+    static List<string> CheckSoccerPitch(object? entry, string path)
+    {
+        var errs = new List<string>();
+        if (entry is not Obj pe) { errs.Add($"{path}: must be an object"); return errs; }
+        foreach (var k in pe.Keys) if (k is not ("position" or "yaw_deg" or "length" or "width" or "goal_width" or "goal_height")) errs.Add($"{path}.{k}: unknown key");
+        if (!pe.TryGetValue("position", out var pos)) errs.Add($"{path}.position: required");
+        else if (!(pos is List<object?> { Count: 2 } xy && xy.All(v => v is EditsFile.Num && Number(v) is double n && double.IsFinite(n))))
+            errs.Add($"{path}.position: must be [x, y] in absolute S-JTSK metres");
+        if (pe.TryGetValue("yaw_deg", out var yaw) && !(yaw is EditsFile.Num && Number(yaw) is double yd && double.IsFinite(yd))) errs.Add($"{path}.yaw_deg: must be a number");
+        foreach (var key in new[] { "length", "width", "goal_width", "goal_height" })
+            if (pe.TryGetValue(key, out var v) && !(v is EditsFile.Num && Number(v) is double d && double.IsFinite(d) && d > 0)) errs.Add($"{path}.{key}: must be a positive number");
+        double Size(string key, double fallback) => pe.TryGetValue(key, out var v) && v is EditsFile.Num && Number(v) is double d ? d : fallback;
+        if (Size("goal_width", 5) > Size("width", 36)) errs.Add($"{path}.goal_width: must not exceed width");
         return errs;
     }
 

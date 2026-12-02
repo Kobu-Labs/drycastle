@@ -39,4 +39,6 @@ def edits_doc(edits: Edits) -> dict:
         doc["paths"] = edits.paths
     if edits.mineral_nodes:
         doc["mineral_nodes"] = edits.mineral_nodes
+    if edits.soccer_pitches:
+        doc["soccer_pitches"] = edits.soccer_pitches
     return doc

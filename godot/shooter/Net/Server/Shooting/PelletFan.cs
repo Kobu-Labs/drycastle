@@ -31,10 +31,10 @@ internal sealed class PelletFan
     readonly WildlifeServer _wildlife;
     readonly VehiclesFile _vehicles;
     readonly Random _rng;
-    readonly Action<NVec3, NVec3, float> _baleShot;
+    readonly Action<ushort, NVec3, NVec3, float> _baleShot;
 
     public PelletFan(ServerContext ctx, ShotWorld shot, GlassServer glass, CarDamage carDamage, TargetBook targets, DealDamage deal, SceneryServer scenery, WildlifeServer wildlife, VehiclesFile vehicles, Random rng,
-        Action<NVec3, NVec3, float> baleShot)
+        Action<ushort, NVec3, NVec3, float> baleShot)
     {
         _ctx = ctx; _shot = shot; _glass = glass; _carDamage = carDamage; _targets = targets; _deal = deal; _scenery = scenery; _wildlife = wildlife; _vehicles = vehicles; _rng = rng; _baleShot = baleShot;
     }
@@ -77,7 +77,7 @@ internal sealed class PelletFan
             var shot = WildlifeRules.IsHitId(id) && t.First >= 0 ? _wildlife.HuntShotOf(targets, id, (eye + dirsG[t.First] * t.FirstDistance).ToNumerics(), t.FirstDistance, weaponIdx, t.FirstShapeHead) : null;
             _deal(c.Id, weaponIdx, id, t.Damage, t.Head, false, shot: shot, shotDistance: t.First >= 0 ? t.FirstDistance : null);
         }
-        for (var i = 0; i < dirs.Length; i++) _baleShot(eye.ToNumerics(), dirs[i], Math.Min(walls[i], range)); // any bale a pellet passes catches fire (#331)
+        for (var i = 0; i < dirs.Length; i++) _baleShot(c.Id, eye.ToNumerics(), dirs[i], Math.Min(walls[i], range)); // any bale a pellet passes catches fire (#331), the soccer ball it passes is pushed
 
         // a pellet that hit no player damages the pane it crossed where it stopped (ADR 0007); the changes of a tick go out as one event per pane
         for (var i = 0; i < dirs.Length; i++)

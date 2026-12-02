@@ -70,6 +70,8 @@ public sealed class SoccerConfig
     public float BallBounce { get; set; } = 0.45f;
     public float BallRadiusM { get; set; } = 0.11f;
     public float Gravity { get; set; } = 9.81f;
+    /// <summary>Players' pushes (shots, pellets, blasts, vehicles) add up to this ball speed at most: a shotgun's pellets or a burst do not send it off the map.</summary>
+    public float BallMaxSpeed { get; set; } = 32;
 
     /// <summary>The keeper: how far it stands off the line, how deep its box reaches, how far it dives, its save chances against a player's and a footballer's shot, how long it holds a ball.</summary>
     public float KeeperDepthM { get; set; } = 1.6f;
@@ -93,11 +95,33 @@ public sealed class SoccerConfig
     public float FutbalitrineChance { get; set; } = 0.5f;
 }
 
-/// <summary>soccer.json, schema version 1: the Soccer event's match.</summary>
+/// <summary>
+/// The shirt colours of the two teams (soccer.json, <c>kits</c>), as "#rrggbb": a Footballer's jersey on the client. A keeper wears a darker shade of its team's colour,
+/// so it reads as the keeper and still as that team.
+/// </summary>
+public sealed class SoccerKits
+{
+    public string Home { get; set; } = "#b8322b";
+    public string Away { get; set; } = "#2f6fd1";
+    public string KeeperHome { get; set; } = "#6b1a16";
+    public string KeeperAway { get; set; } = "#173a73";
+
+    /// <summary>The jersey of a team (<paramref name="keeper"/>: the keeper's), as the file spells it.</summary>
+    public string Of(SoccerTeam team, bool keeper) => team == SoccerTeam.Home ? (keeper ? KeeperHome : Home) : (keeper ? KeeperAway : Away);
+
+    /// <summary>"#rrggbb" to its red, green and blue (0..255); null when it is not that.</summary>
+    public static (byte R, byte G, byte B)? Parse(string hex) =>
+        hex.Length == 7 && hex[0] == '#' && int.TryParse(hex.AsSpan(1), System.Globalization.NumberStyles.AllowHexSpecifier, System.Globalization.CultureInfo.InvariantCulture, out var v)
+            ? ((byte)(v >> 16), (byte)(v >> 8), (byte)v)
+            : null;
+}
+
+/// <summary>soccer.json, schema version 1: the Soccer event's match and the teams' kits.</summary>
 public sealed class SoccerFile : IVersioned
 {
     public int Version { get; set; }
     public SoccerConfig Match { get; set; } = new();
+    public SoccerKits Kits { get; set; } = new();
 
     public static SoccerFile Load(string path) => Validate(DataFile.Load<SoccerFile>(path));
 
@@ -107,6 +131,8 @@ public sealed class SoccerFile : IVersioned
     {
         const string F = "soccer.json";
         var m = f.Match;
+        foreach (var (name, v) in new[] { ("home", f.Kits.Home), ("away", f.Kits.Away), ("keeper_home", f.Kits.KeeperHome), ("keeper_away", f.Kits.KeeperAway) })
+            if (SoccerKits.Parse(v ?? "") == null) throw new DataFileException($"{F}: kits.{name} is a colour as #rrggbb");
         if (m.TeamSize is < 1 or > 11) throw new DataFileException($"{F}: match.team_size is 1..11");
         if (!(m.MatchSeconds > 0) || !(m.JogSpeed > 0) || !(m.RunSpeed >= m.JogSpeed) || !(m.DribbleSpeed > 0) || !(m.TurnRateDegPerS > 0))
             throw new DataFileException($"{F}: match: match_seconds, the speeds and turn_rate_deg_per_s are positive, run_speed not below jog_speed");
@@ -116,8 +142,8 @@ public sealed class SoccerFile : IVersioned
             throw new DataFileException($"{F}: match: reach_m and kick_seconds are positive, decide_min_seconds positive and not above decide_max_seconds");
         foreach (var (name, v) in new[] { ("tackle_chance", m.TackleChance), ("keeper_save_chance", m.KeeperSaveChance), ("keeper_save_chance_footballer", m.KeeperSaveChanceFootballer), ("miskick_chance", m.MiskickChance), ("futbalitrine_chance", m.FutbalitrineChance), ("ball_bounce", m.BallBounce) })
             if (!(v is >= 0 and <= 1)) throw new DataFileException($"{F}: match.{name} is 0..1");
-        if (!(m.ShootSpeed > 0) || !(m.PassSpeedMin > 0) || m.PassSpeedMax < m.PassSpeedMin || !(m.ClearSpeed > 0) || !(m.BallRollDecel > 0) || !(m.Gravity > 0))
-            throw new DataFileException($"{F}: match: shoot, pass and clear speeds, ball_roll_decel and gravity are positive, pass_speed_min not above pass_speed_max");
+        if (!(m.ShootSpeed > 0) || !(m.PassSpeedMin > 0) || m.PassSpeedMax < m.PassSpeedMin || !(m.ClearSpeed > 0) || !(m.BallRollDecel > 0) || !(m.Gravity > 0) || !(m.BallMaxSpeed > 0))
+            throw new DataFileException($"{F}: match: shoot, pass and clear speeds, ball_roll_decel, gravity and ball_max_speed are positive, pass_speed_min not above pass_speed_max");
         if (!(m.MatchSeconds > 0) || !(m.GoalSeconds >= 0) || !(m.KickOffMaxSeconds >= m.KickOffMinSeconds) || !(m.FetchMaxM > 0) || !(m.OutMaxSeconds > 0))
             throw new DataFileException($"{F}: match: goal_seconds is not negative, kick_off_max_seconds not below kick_off_min_seconds, fetch_max_m and out_max_seconds positive");
         return f;

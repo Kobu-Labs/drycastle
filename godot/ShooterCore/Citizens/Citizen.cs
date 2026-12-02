@@ -31,8 +31,11 @@ public static class CitizenRules
 
     /// <summary>The last <see cref="WorkerHitIdCount"/> ids of the range belong to the Urad workers (<see cref="WorkerCrowd"/>); the Mass crowd cycles through the rest.</summary>
     public const int WorkerHitIdCount = 100;
-    public const int CrowdHitIdCount = HitIdCount - WorkerHitIdCount;
-    public const ushort FirstWorkerHitId = FirstHitId + CrowdHitIdCount;
+    /// <summary>The Footballers of the Soccer event take the <see cref="FootballerHitIdCount"/> ids before the workers': hit like citizens, run over like citizens.</summary>
+    public const int FootballerHitIdCount = 100;
+    public const int CrowdHitIdCount = HitIdCount - WorkerHitIdCount - FootballerHitIdCount;
+    public const ushort FirstFootballerHitId = FirstHitId + CrowdHitIdCount;
+    public const ushort FirstWorkerHitId = FirstFootballerHitId + FootballerHitIdCount;
 
     public static bool IsHitId(ushort id) => id >= FirstHitId && id < FirstHitId + HitIdCount;
 

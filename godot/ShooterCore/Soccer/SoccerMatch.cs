@@ -116,7 +116,7 @@ public sealed class SoccerMatch
             if (h.Alive && h.State is FootballerState.Dribbling or FootballerState.Holding) h.Enter(FootballerState.Standing);
             h.Recover.Start(0.6f);
         }
-        Ball.Push(dv, up, player);
+        Ball.Push(dv, up, player, _cfg.BallMaxSpeed);
         _receiver = -1;
         if (Phase == SoccerPhase.KickOff) _fsm.Enter(SoccerPhase.Play);
     }

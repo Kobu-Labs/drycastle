@@ -2,6 +2,13 @@
   "version": 1,
   // The Soccer event (#509): Footballers play a match on the pitch; a goal a player scores may leave futbalitrine. Lengths in metres, speeds in metres per second,
   // times in seconds, angles in degrees. Skill (0..1) scales every error and roll; each Footballer draws its own in skill_min..skill_max.
+  // The teams' shirts as #rrggbb (the client tints the jersey of each Footballer); the keeper wears a darker shade of its team's colour.
+  "kits": {
+    "home": "#b8322b",
+    "away": "#2f6fd1",
+    "keeper_home": "#6b1a16",
+    "keeper_away": "#173a73"
+  },
   "match": {
     // Footballers a side, the keeper included (5 + keeper); game time of a match (no halves).
     "team_size": 6,
@@ -53,6 +60,8 @@
     "ball_bounce": 0.45,
     "ball_radius_m": 0.11,
     "gravity": 9.81,
+    // Players' pushes (shots, pellets, blasts, vehicles) add up to this ball speed at most.
+    "ball_max_speed": 32,
     // The keeper: off the line, its box, its dive, save chances against a player's and a Footballer's shot (one roll per strike), how long it holds the ball.
     "keeper_depth_m": 1.6,
     "keeper_box_m": 7,

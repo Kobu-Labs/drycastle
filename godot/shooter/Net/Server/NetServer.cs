@@ -32,6 +32,7 @@ using Drycastle.Shooter.Net.Server.Seating;
 using Drycastle.Shooter.Net.Server.Sessions;
 using Drycastle.Shooter.Net.Server.Sentries;
 using Drycastle.Shooter.Net.Server.Shooting;
+using Drycastle.Shooter.Net.Server.Soccer;
 using Drycastle.Shooter.Net.Server.Squads;
 using Drycastle.Shooter.Net.Server.Statuses;
 using Drycastle.Shooter.Net.Server.Streaks;
@@ -108,7 +109,7 @@ public partial class NetServer : Node
     SentryWorld _sentries = null!; PetServer _pets = null!; WildlifeServer _wildlife = null!; ChurchServer _church = null!; CitizenServer _citizens = null!;
     MassServer _mass = null!; PounceServer _pounce = null!; DemonServer _demon = null!;
     // events and killstreaks
-    ThievesServer _thieves = null!; BigfootServer _bigfoot = null!; HarvesterServer _harvester = null!; ScudServer _scud = null!; ScudEventServer _scudEvent = null!;
+    ThievesServer _thieves = null!; BigfootServer _bigfoot = null!; HarvesterServer _harvester = null!; ScudServer _scud = null!; ScudEventServer _scudEvent = null!; SoccerServer _soccer = null!;
     EventServer _eventServer = null!; GunshipServer _gunships = null!; FlakServer _flak = null!; StreakServer _streaks = null!; LockOnServer _lockOn = null!;
     ScoreboardServer _scoreboard = null!; MatchEventsServer _matchEvents = null!;
     /// <summary>Which event runs (shared by every <c>/event</c> kind: one at a time).</summary>
@@ -233,6 +234,7 @@ public partial class NetServer : Node
         _targets.AddSource(list => { var t = Prof.Begin(Prof.S.TargetsAnimals); _pets.AddTargets(list); _wildlife.AddTargets(list); Prof.End(Prof.S.TargetsAnimals, t); }, (List<HitTarget> list, in ShotView view) => { _pets.AddTargets(list); _wildlife.AddTargets(list, view.BackTicks / (float)Wire.TickRate); }); // wild animals in the pose the shooter saw
         _targets.AddSource(list => _rozhlas.AddTargets(list)); // the workers of the Urad
         _targets.AddSource(list => _demon.AddTarget(list));
+        _targets.AddSource(list => _soccer.AddTargets(list)); // the Footballers run: not rewound
     }
 
     /// <summary>The world entities' end of life and their types, in the order they register, and what follows the same despawns (the corpse book, the Bigfoot).</summary>
@@ -267,12 +269,16 @@ public partial class NetServer : Node
         _thieves = BuildThieves();
         _harvester = BuildHarvester();
         BuildScud();
+        _soccer = new SoccerServer(_ctx, Config.Soccer, _events, _intel, () => _areas.SoccerPitches, Config.Map, _fleet, _rng, _minerals.OnDropped);
+        _citizens.Hits().Add(_soccer); // the Footballers are hit in the citizens' id range
+        _blasts.Pushed = _soccer.Blast;
         _eventServer = new EventServer(_ctx, _events); // after the kinds above: the handler table names their start, end and cancel
         _eventServer.Register(EventBook.Bigfoot, "Bigfoot event", _bigfoot.Start, _bigfoot.End, _bigfoot.Cancel);
         _eventServer.Register(EventBook.Mass, "Holy Mass", _mass.Chat, _mass.End); // the Holy Mass can only end (its handler answers a cancel with a refusal)
         _eventServer.Register(EventBook.Harvester, "harvester event", _harvester.Start, _harvester.End, _harvester.Cancel);
         _eventServer.Register(EventBook.Thieves, "Thieves event", _thieves.Start, _thieves.End, _thieves.Cancel);
         _eventServer.Register(EventBook.Scud, "Scud event", _scudEvent.Start, _scudEvent.End, _scudEvent.Cancel);
+        _eventServer.Register(EventBook.Soccer, "soccer match", _soccer.Start, _soccer.End, _soccer.Cancel);
         _gunships = new GunshipServer(_ctx, Config.Killstreaks, Config.Weapons, _targets, _fleet, () => _shot.Query, () => Config.Vehicles, _damage.Deal, _carDamage.Damage, _rockets.LaunchFromGunship, _impacts, _splash, _deathPush, () => _streaks.Rules,
             (at, radius, source) => _blasts.Carve(new Vector3(at.X, at.Y, at.Z), radius, source));
         _flak = new FlakServer(_ctx, Config.Weapons, _gunships, _targets, _fleet, () => Config.Vehicles, _rng, (at, radius, source) => _blasts.Carve(new Vector3(at.X, at.Y, at.Z), radius, source));
@@ -292,6 +298,7 @@ public partial class NetServer : Node
             _rozhlas.RoundReset, // the Urad workers of a detour still open sit down again
             _loop.RoundReset, _scenery.RoundStart, // the vehicles are back where they started, the lamps and plates whole
             _harvester.RoundReset, // the car reset brought the harvester back to its old field: hidden again
+            _soccer.RoundReset, // the soccer match is over with the round
             _scudEvent.RoundReset, // the Scud event is over with the round (no reward); the loop below retires its truck and carts
             _scud.RoundReset, // the launchers start over; a Scud truck, which never returns, is retired
             _status.RoundStart, _plantation.RoundStart, _lockOn.RoundReset,
@@ -307,7 +314,7 @@ public partial class NetServer : Node
     /// <summary>The shot, the pellet fan, the player's input and the snapshots: the hot path, after everything it asks.</summary>
     void BuildShooting()
     {
-        var baleShot = _harvester.Shot;
+        Action<ushort, System.Numerics.Vector3, System.Numerics.Vector3, float> baleShot = (by, from, along, len) => { _harvester.Shot(from, along, len); _soccer.Shot(by, from, along, len); };
         var pellets = new PelletFan(_ctx, _shot, _glass, _carDamage, _targets, _damage.Deal, _scenery, _wildlife, Config.Vehicles, _rng, baleShot);
         _shots = new ShotServer(_ctx, _rewind, _shot, _glass, _carDamage, _targets, _damage.Deal, _scenery, _sentries, _wildlife, _lockOn, _rockets, pellets, _impacts, _smoke, Config.Vehicles, _rng, Config.Turret.KnifeDamage, Config.WeaponsSmoke,
             baleShot, new LagCompLog(Config.PerfOut, Config.PerfLagComp, _ctx, _rewind, _shot, _targets).Shot);
@@ -400,6 +407,7 @@ public partial class NetServer : Node
             _houseDestruction.SendOnJoin, // the house destruction settings and every carved house's removed cells
             _fences.SendOnJoin, // the broken pieces of the thin fences
             _harvester.SendOnJoin, // the harvester's job and the bales that burn
+            _soccer.SendOnJoin, // the soccer scoreboard, when a match is on
             _scud.SendOnJoin, // the Scud trucks' racks and proposals
             _demon.SendOnJoin, // and the demon's pounce, when one is on
             _dummies.SendRoster, // target dummies' names (#148)
@@ -535,6 +543,7 @@ public partial class NetServer : Node
         _bots.Tick(dt); // fills the roster and queues each bot's input for this tick (#214)
         _harvester.Tick(dt); // the harvester event: its spawn, its driver's pedals
         _scudEvent.Tick(dt); // the Scud event: who boarded the truck, the search time, the bunkers' carts
+        _soccer.Tick(dt); // the soccer match: the Footballers, the ball, the clock
         _diag.Lap(Ph.Bots);
     }
 
@@ -564,6 +573,7 @@ public partial class NetServer : Node
         _loop.Step(dt);
         _riding.Step(dt); // the dead pilots and drivers move with the vehicles that just moved
         _harvester.AfterVehicles(dt); // what the harvester ran over, the corpses it draws in, the bales' fire
+        _soccer.AfterVehicles(); // a vehicle or a player on foot that ran into the soccer ball
         _diag.Lap(Ph.Vehicles);
     }
 
@@ -653,6 +663,6 @@ public partial class NetServer : Node
     void RegisterChatCommands()
     {
         var admin = new AdminCommands(_ctx, () => Config.Clock, clock => Config.Clock = clock, () => _shot.Query, Config.Weapons, _rocketIds, _rozhlas, _intel, _demon, (kind, c) => _eventServer.Start(kind, c), (c, action) => _eventServer.Current(c, action));
-        ChatCommandTable.Register(_chat, admin, _bots, _spawner, _wildlife, _sandbox, _gear, _companions, _citizens, _church, _rozhlas, _status, _scud, _teams, _houseDestruction, _fences, _weather);
+        ChatCommandTable.Register(_chat, admin, _bots, _spawner, _wildlife, _sandbox, _gear, _companions, _citizens, _church, _rozhlas, _status, _scud, _teams, _houseDestruction, _fences, _weather, _soccer);
     }
 }

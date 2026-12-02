@@ -188,6 +188,14 @@ public class SoccerMatchTests
         if (saved) Assert.Equal(BallPossession.Held, m.Ball.Possession);
     }
 
+    [Fact]
+    public void PlayersPushesDoNotAddUpPastTheMaxSpeed()
+    {
+        var m = Make();
+        for (var i = 0; i < 8; i++) m.Push(new Vector2(7, 0), 0, 1); // a shotgun's pellets
+        Assert.Equal(m.Config.BallMaxSpeed, m.Ball.Velocity.Length(), 3);
+    }
+
     // ---- out of play ----
 
     [Fact]

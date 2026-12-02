@@ -53,11 +53,12 @@ public sealed class SoccerBall
         Strikes++;
     }
 
-    /// <summary>A player's shot or vehicle: added to what it had.</summary>
-    internal void Push(Vector2 dv, float up, ushort player)
+    /// <summary>A player's shot or vehicle: added to what it had, the flat speed no more than <paramref name="maxSpeed"/>.</summary>
+    internal void Push(Vector2 dv, float up, ushort player, float maxSpeed)
     {
         Release();
         Velocity += dv; VerticalSpeed += up;
+        if (Velocity.Length() > maxSpeed) Velocity = Vector2.Normalize(Velocity) * maxSpeed;
         LastTouch = BallToucher.Player; LastPlayer = player;
         Strikes++;
     }

@@ -30,8 +30,10 @@ from drycastle_pipeline.edits.zones import rules as zone_rules
 from drycastle_pipeline.export.docs import (
     GROUPS_FILE,
     MINERAL_NODES_FILE,
+    SOCCER_PITCH_FILE,
     build_groups,
     build_mineral_nodes,
+    build_soccer_pitches,
     dump_doc,
     ground_objects_doc,
     trees_doc,
@@ -118,6 +120,8 @@ DEFAULT_OUT_DIR = REPO_ROOT / "out" / "map"
 # Only maps with a group have it; a loader that does not know it, or a map without it, means "no groups".
 # (no bump) mineral_nodes.json (files.mineral_nodes): the static mineral nodes of the edits (a crystal at a fixed spot): id, mineral id, x, y, z in
 # local metres (as zone_points.json). Only maps with such a node have it; a loader that does not know it, or a map without it, means "no static nodes".
+# (no bump) soccer_pitch.json (files.soccer_pitch): the Pitches of the Soccer event (edits soccer_pitches): id, x, y, z (terrain at the centre) in local metres,
+# yaw_deg (length axis, counter-clockwise from east), length, width, goal_width, goal_height in metres. Only maps with a pitch have it; a loader that does not know it, or a map without it, means "no pitch".
 # (no bump) fences.json (files.fences): every fence section (two end points with ground z, height_m, type, parcel, property group),
 # for the game server's pets (the fence hop). A loader that does not know it, or a map without it, means "no fence data".
 # (0.16.0 adds its destruction keys, see there.)
@@ -496,6 +500,8 @@ def run_export(
     write_optional(out_dir, GROUPS_FILE, groups_doc, files, "groups")  # no property group (any more): no file, "no pets"
     minerals_doc = build_mineral_nodes(load_edits(edits_path).mineral_nodes, parcels_doc.get("origin_epsg5514"), scene.terrain)
     write_optional(out_dir, MINERAL_NODES_FILE, minerals_doc, files, "mineral_nodes")  # no static mineral node (any more): no file
+    pitch_doc = build_soccer_pitches(load_edits(edits_path).soccer_pitches, parcels_doc.get("origin_epsg5514"), scene.terrain)
+    write_optional(out_dir, SOCCER_PITCH_FILE, pitch_doc, files, "soccer_pitch")  # no soccer pitch (any more): no file
     _write_patches(scene, out_dir, files)
 
     generated, terrain_info = _generated_parts(scene, files, rules_path)

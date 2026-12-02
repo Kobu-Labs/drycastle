@@ -91,6 +91,10 @@ public enum EventKind : byte
     PhoenixFall = 32,
     /// <summary>Server to a joiner, last of what the join sends (the welcome, the world's entities, the houses): the client ends its loading screen once it has applied it. No payload.</summary>
     JoinSynced = 33,
+    /// <summary>Server to everyone on a change, and to a joiner: the Soccer event's scoreboard and pitch (<see cref="Soccer.SoccerCodec.EncodeBoard"/>); inactive when no match is on.</summary>
+    SoccerState = 34,
+    /// <summary>Server to everyone: a sound or effect of the soccer match at a point (a kick, a save, a whistle, a goal; <see cref="Soccer.SoccerCodec.EncodeFx"/>).</summary>
+    SoccerFx = 35,
     /// <summary>Client to server: the player's own Respawn, with an optional loadout slot to select first (<see cref="Redeploy.Encode"/>: u8, 255 for none); the server kills them as a suicide (<see cref="MatchSim.ForceDeath"/>).</summary>
     Redeploy = 28,
     /// <summary>Client to server, every ten seconds: the client's performance numbers of the period (<see cref="ClientReport"/>), for the metrics store. A server that does not know it ignores it, so it is not a protocol version.</summary>
@@ -440,7 +444,8 @@ public static class Wire
     //   v88 fence destruction (docs/fence-destruction.md): events 224 FenceBreak and 225 FenceSync
     //   v89 the join's end: event 33 JoinSynced (to a joiner, after the welcome and its world spawns); the client applies the join under its loading screen
     //   v90 weather (#230): events 72 WeatherState (the phase, clear or storm, to everyone on a change and to a joiner) and 73 Lightning (a strike's bearing and distance, to everyone)
-    public const byte ProtocolVersion = 90;
+    //   v91 the Soccer event (#509): world entities 59 (Footballer: owner field the look, state byte a FootballerState, hp byte alive + team << 1 + role << 2) and 62 (the soccer ball: state byte its BallPossession); events 34 SoccerState and 35 SoccerFx
+    public const byte ProtocolVersion = 91;
     /// <summary>64-bit FNV-1a: cheap, deterministic, and enough to tell two map builds apart at join (E-06).</summary>
     public static ulong Fnv1a64(ReadOnlySpan<byte> data)
     {
