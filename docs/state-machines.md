@@ -746,6 +746,84 @@ stateDiagram-v2
 - **Cruise**: Flies to a waypoint near home at the species' speed (no clock: a waypoint is reached by distance), then picks the next. A threat within scatter_radius_m sends it to Scatter.
 - **Scatter**: Flies away from the threat, faster and climbing (clock: scatter_seconds), then returns to Cruise and heads for its next waypoint.
 
+## Footballer.State
+
+What a Footballer of the Soccer event is doing; the replicated state byte and the client's clip.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Standing
+    Standing --> Jogging
+    Standing --> Running
+    Standing --> Dribbling
+    Standing --> Kicking
+    Standing --> Holding
+    Standing --> Celebrating
+    Standing --> Collapsed
+    Jogging --> Standing
+    Jogging --> Running
+    Jogging --> Dribbling
+    Jogging --> Kicking
+    Jogging --> Holding
+    Jogging --> Celebrating
+    Jogging --> Collapsed
+    Running --> Standing
+    Running --> Jogging
+    Running --> Dribbling
+    Running --> Kicking
+    Running --> Holding
+    Running --> Celebrating
+    Running --> Collapsed
+    Dribbling --> Standing
+    Dribbling --> Jogging
+    Dribbling --> Running
+    Dribbling --> Kicking
+    Dribbling --> Holding
+    Dribbling --> Celebrating
+    Dribbling --> Collapsed
+    Kicking --> Standing
+    Kicking --> Jogging
+    Kicking --> Running
+    Kicking --> Dribbling
+    Kicking --> Holding
+    Kicking --> Celebrating
+    Kicking --> Collapsed
+    Holding --> Standing
+    Holding --> Jogging
+    Holding --> Running
+    Holding --> Dribbling
+    Holding --> Kicking
+    Holding --> Celebrating
+    Holding --> Collapsed
+    Celebrating --> Standing
+    Celebrating --> Jogging
+    Celebrating --> Running
+    Celebrating --> Dribbling
+    Celebrating --> Kicking
+    Celebrating --> Holding
+    Celebrating --> Collapsed
+    Collapsed --> Standing
+    Collapsed --> Jogging
+    Collapsed --> Running
+    Collapsed --> Dribbling
+    Collapsed --> Kicking
+    Collapsed --> Holding
+    Collapsed --> Celebrating
+    Dead --> [*]
+```
+
+From any state: Dead
+
+- **Standing**: In place, facing the ball.
+- **Jogging**: Moving to its spot in the formation.
+- **Running**: Chasing the ball, pressing a dribbler, or fetching a ball that went out.
+- **Dribbling**: The ball at its feet: a dribble, or carrying it back onto the pitch.
+- **Kicking**: The swing of a kick (a pass, a shot, a clearance); kick_seconds.
+- **Holding**: A keeper with the ball in its hands, until it plays it (keeper_hold_seconds).
+- **Celebrating**: Its team scored, or won at full time.
+- **Collapsed**: Its team lost at full time: down on the grass.
+- **Dead**: Killed by a hit (any hit kills); lies until the event ends.
+
 ## GangMember.State
 
 What a Gang member of a Raid is doing; the replicated state byte.
@@ -1826,6 +1904,51 @@ stateDiagram-v2
 
 - **Whole**: Straight on its clamps. A whole plate has no clock and no machine; a new round straightens every plate without a transition.
 - **Bent**: Tilted and sagging on its upper clamp (clock: respawn_seconds). A second shot changes nothing and does not restart the clock.
+
+## Soccer.Phase
+
+Where a match of the Soccer event is: kickoff, play, ball out, goal, full time.
+
+```mermaid
+stateDiagram-v2
+    [*] --> KickOff
+    KickOff --> Play
+    KickOff --> FullTime
+    Play --> Out
+    Play --> Goal
+    Play --> FullTime
+    Out --> Play
+    Out --> Goal
+    Out --> KickOff
+    Out --> FullTime
+    Goal --> KickOff
+    Goal --> FullTime
+    FullTime --> [*]
+```
+
+- **KickOff**: The ball on the centre spot, both teams walk to their halves; the taker passes when all are in place (kick_off_min_seconds) or at kick_off_max_seconds. A player's push starts play at once.
+- **Play**: Chasers go for the ball, dribblers shoot, pass or clear, the rest keep the formation, keepers guard.
+- **Out**: The ball left the pitch: the nearest outfield Footballer fetches it, carries it back to where it went out and passes it in. Too far (fetch_max_m) or too long (out_max_seconds): back to the centre spot and a kickoff.
+- **Goal**: The ball crossed a goal line between the posts under the bar: the scorers celebrate for goal_seconds, then the team that conceded kicks off.
+- **FullTime**: The clock ran out: the winners celebrate, the losers collapse; a draw stands.
+
+## SoccerBall.Possession
+
+Whether the Soccer event's ball rolls free, is at a Footballer's feet, or is in a keeper's hands.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Loose
+    Loose --> Controlled
+    Loose --> Held
+    Controlled --> Loose
+    Controlled --> Held
+    Held --> Loose
+```
+
+- **Loose**: Flies, bounces and rolls by itself.
+- **Controlled**: At a Footballer's feet: a dribble, or carried back onto the pitch after it went out. A tackle or a push frees it.
+- **Held**: In a keeper's hands after a save or a pick-up, until the keeper plays it. A push knocks it free.
 
 ## Target.Dummy
 
