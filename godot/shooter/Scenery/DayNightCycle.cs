@@ -124,12 +124,14 @@ public partial class DayNightCycle : Node3D
         AddChild(_moon);
         _sky.Shader = GD.Load<Shader>(SkyShaderPath);
         _env.BackgroundMode = Godot.Environment.BGMode.Sky;
-        _env.Sky = new Sky { SkyMaterial = _sky };
+        // the sky's reflection map: 32 px a face, a part of it each frame. Ambient light is a plain colour, so only reflections read it; at the engine's
+        // 256 px, redrawn whole every frame because the sky shader moves, it cost a tenth of the GPU frame (docs/perf-investigation/baseline-gpu.md)
+        _env.Sky = new Sky { SkyMaterial = _sky, RadianceSize = Sky.RadianceSizeEnum.Size32, ProcessMode = Sky.ProcessModeEnum.Incremental };
         _env.AmbientLightSource = Godot.Environment.AmbientSource.Color;
         _env.FogEnabled = true;
         _env.FogSkyAffect = 0f; // at 1 (Godot's default) the fog paints over the whole sky: no sun, moon or stars. The sky's horizon is the fog colour already
         // a small tight halo: only the first mips (levels 1-3), additive, nothing below the threshold
-        _env.GlowEnabled = true;
+        _env.GlowEnabled = RenderingServer.GetCurrentRenderingMethod() != "mobile"; // the Performance renderer (#446) goes without bloom: a dozen screen passes every frame, 13 % of the GPU frame
         _env.GlowBlendMode = Godot.Environment.GlowBlendModeEnum.Additive;
         _env.GlowIntensity = 0.6f;
         _env.GlowStrength = 1f;
