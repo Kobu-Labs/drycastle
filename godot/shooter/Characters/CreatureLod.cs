@@ -1,4 +1,5 @@
 using Godot;
+using Drycastle.Shooter.Menu;
 
 namespace Drycastle.Shooter.Characters;
 
@@ -13,6 +14,8 @@ public static class CreatureLod
     const float HalfRateM = 70f;
     const float QuarterRateM = 130f;
     const int FarStride = 6;
+    const float AnimalSlowM = 130f, AnimalRestM = 200f; // an animal this far (times the view's zoom) steps every AnimalFarStride frames; one that idles or grazes, every AnimalRestStride (as good as paused)
+    const int AnimalFarStride = 12, AnimalRestStride = 240;
     const int OffscreenStride = 3;
     const float OutsideMarginM = 3f; // a body this close outside a view plane still counts as in view
     const float OffscreenMinM = 20f; // closer than this a body out of view is still heard, shadowed and about to turn into view
@@ -20,6 +23,7 @@ public static class CreatureLod
     static ulong _frame = ulong.MaxValue;
     static bool _have;
     static Vector3 _eye;
+    static float _zoom = 1f;
     static readonly Plane[] Planes = new Plane[6];
     const int Recheck = 8; // a creature's stride is worked out again this often (frames), not every frame
 
@@ -32,9 +36,33 @@ public static class CreatureLod
         _have = cam != null;
         if (cam == null) return;
         _eye = cam.GlobalPosition;
+        _zoom = Mathf.Max(1f, GameSettings.Current.Fov / Mathf.Max(cam.Fov, 0.1f)); // a scope or binoculars narrow the view: far things look as near as this
         var fr = cam.GetFrustum();
         for (var i = 0; i < Planes.Length && i < fr.Count; i++) Planes[i] = fr[i];
     }
+
+    /// <summary>The same for a caller without the camera at hand: only the first call of a frame fetches it (one viewport and camera lookup a frame, not one per caller).</summary>
+    public static void BeginFrame(Node from)
+    {
+        if (Engine.GetProcessFrames() == _frame) return;
+        BeginFrame(from.GetViewport()?.GetCamera3D());
+    }
+
+    /// <summary>Whether the frame has a camera (<see cref="BeginFrame(Camera3D?)"/>); without one nothing is far or out of view.</summary>
+    public static bool HasCamera => _have;
+    /// <summary>The camera's place this frame.</summary>
+    public static Vector3 Eye => _eye;
+
+    /// <summary>Whether <paramref name="at"/> is inside the camera's view this frame (what <see cref="Camera3D.IsPositionInFrustum"/> says, from the planes taken once a frame).</summary>
+    public static bool InView(Vector3 at)
+    {
+        foreach (var p in Planes)
+            if (p.DistanceTo(at) > 0) return false;
+        return true;
+    }
+
+    /// <summary>Whether <paramref name="at"/> is farther than <paramref name="m"/> metres from the camera, the distance shortened by the view's zoom (a scope or binoculars still see it).</summary>
+    public static bool Beyond(Vector3 at, float m) => _have && _eye.DistanceSquaredTo(at) > m * m * _zoom * _zoom;
 
     /// <summary>Whether the stride <paramref name="cached"/> of creature <paramref name="id"/> is to be worked out again (<see cref="Of"/>) this frame: it has none yet, or its recheck frame is here.</summary>
     public static bool Stale(byte cached, ushort id) => cached == 0 || (_frame + id) % Recheck == 0;
@@ -49,6 +77,17 @@ public static class CreatureLod
             foreach (var p in Planes)
                 if (p.DistanceTo(at) > OutsideMarginM) { stride = OffscreenStride; break; }
         return (byte)stride;
+    }
+
+    /// <summary>
+    /// <see cref="Of"/> for an animal, with two slower tiers past the far one: beyond <see cref="AnimalSlowM"/> m every <see cref="AnimalFarStride"/> frames, and one that only
+    /// stands or grazes (<paramref name="resting"/>) beyond <see cref="AnimalRestM"/> m every <see cref="AnimalRestStride"/>. Both distances grow with the zoom, so a scope or binoculars see the near rate.
+    /// </summary>
+    public static byte OfAnimal(Vector3 at, bool resting)
+    {
+        var stride = Of(at);
+        if (stride != FarStride) return stride;
+        return resting && Beyond(at, AnimalRestM) ? (byte)AnimalRestStride : Beyond(at, AnimalSlowM) ? (byte)AnimalFarStride : stride;
     }
 
     /// <summary>Whether the creature <paramref name="id"/> is updated this frame: the ids are spread over the frames so the work does not come in one lump.</summary>
