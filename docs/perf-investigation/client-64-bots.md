@@ -145,6 +145,66 @@ The client's scopes, ms per second of play (10 ms/s is 1 % of a core; 1 ms per f
 | `hud` | 0.8 | 0.7 | 0.5 | |
 | all | 187 | 163 | 112 | 3.6 / 2.9 / 3.8 ms of a frame; the rest of the frame is the engine and the card |
 
+### RTX 4050 Laptop (ssh `gpu`), 2026-12-02: three builds
+
+Not the T1200 of the tables above: ssh host `gpu` (RTX 4050 Laptop, i9-14900HX, `prime-run`), same test and load (64 bots on the VPS, server
+v0.16, protocol 90, map `0.16.1-village`; client map `map-20261128-8d788d30`). One run each, back to back, 13:06-13:40 UTC. Medians over the 10 s
+windows (`perf/client_summary.py`). Logs: `client-logs/2026-12-02-gpu-*.log.gz`.
+
+| | Baseline | Port | Triangle cuts |
+|---|---|---|---|
+| Branch | `origin/release-0.17v` | `perf-port-0.17v` | `perf-triangle-cuts` (port merged in, cover range 600 m) |
+| Commit | `0d695248` | `def3b8ef` | `eb2bb5c9` |
+| Log | `2026-12-02-gpu-1-release-0.17v` | `2026-12-02-gpu-2-perf-port-0.17v` | `2026-12-02-gpu-3-perf-triangle-cuts` |
+| Card state | 54.2 W, 2454 MHz, 88 °C, 58 % capped | 54.5 W, 2331 MHz, 89 °C, 78 % | 55.8 W, 2343 MHz, 89 °C, 87 % |
+| Windows | 30 | 29 | 29 |
+| Frames per second | 76.9 | 89.8 | 105 |
+| Frame time p50 / p99, ms | 11.25 / 25.25 | 9.75 / 22.5 | 8.5 / 17.75 |
+| Worst frame per window (median) / of the run, ms | 38.1 / 260 | 38.4 / 280 | 29.6 / 112 |
+| Frames over 33 / 50 / 100 ms per 10 s | 1 / 0 / 0 | 1 / 0 / 0 | 0 / 0 / 0 |
+| Render time per frame: processor / card, ms | 3.18 / 5.12 | 3.28 / 5.25 | 2.97 / 3.73 |
+| Draw calls per frame | 2993 | 3137 | 3062 |
+| Primitives per frame, thousands | 4333 | 4110 | 2610 |
+| Nodes in the scene | 55,936 | 54,896 | 54,972 |
+| Process memory, MB | 5369 | 5446 | 5910 |
+| C# heap, MB | 1051 | 1181 | 1345 |
+| Video memory, MB | 2045 | 2073 | 2128 |
+| Allocation, MB/s | 8.9 | 7.2 | 6.8 |
+| Collections per 10 s (gen0 / gen1 / gen2) | 5 / 5 / 0 | 4 / 4 / 0 | 4 / 4 / 0 |
+| Collector pause per 10 s, ms | 85 | 59 | 51 |
+| Map merge (`map merge:` line) | - | 322 of 1216 candidates folded into 87 | 222 of 1289 into 37 |
+| `net_events`, ms/s | 32.9 | 19.5 | 7.9 |
+| `players`, ms/s (ms per frame) | 41.5 (0.54) | 40.0 (0.45) | 43.8 (0.42) |
+| `creatures` (animals + flocks), ms/s | 24.0 (no split) | 35.4 | 39.1 |
+| `vehicles`, ms/s (ms per frame) | 18.7 (0.24) | 23.8 (0.26) | 27.5 (0.26) |
+| `view`, ms/s | 7.9 | 11.4 | 12.9 |
+| `predict`, ms/s | 8.6 | 9.7 | 9.4 |
+| `net_snapshot`, ms/s | 4.3 | 4.8 | 5.2 |
+| all scopes, ms/s (ms per frame) | 143 (1.87) | 152 (1.69) | 153 (1.45) |
+| `Shot`, us per event (per s) | 128 (120) | 113 (123) | 53 (121) |
+| `WorldSpawn`, us per event | 2785 | 243 | 124 |
+| `Explosion`, us per event | 5889 | 1677 | 1460 |
+| `PelletFan`, us per event | 297 | 233 | 93 |
+| `Launch`, us per event | 1209 | 627 | 520 |
+| `MatchState`, us per event | 147 | 242 | 195 |
+| Ping, ms / loss, % / reconciles per 10 s | 62 / 0.09 / 0 | 52 / 0.06 / 1 | 63 / 0.03 / 0 |
+
+Noise: one run each, so no run-to-run spread is known. The spread between windows of a run (interquartile range) is the yardstick used:
+- Outside it, read as real: triangle cuts' card time 5.1-5.3 to 3.7 ms per frame (-28 %; windows 3.4-4.0 vs 4.6-5.8) and primitives 4.1-4.3 to
+  2.6 M (-40 %), at the same card power (54-56 W); same direction and size as the offline route (-34 %, -48 %). Its process memory +460-540 MB
+  (windows 5.88-5.96 GB vs 5.26-5.50 GB; the LOD meshes are the likely cause, not looked at). Per-event costs `WorldSpawn`, `Explosion`, `Launch`
+  of baseline vs the port (2-10x). `net_events` per second.
+- Inside it: draw calls (2993 / 3137 / 3062; windows 2.5-3.6k in each run), nodes, video memory (+4 %), C# heap (the windows run from 0.7 to 1.4 GB:
+  the sawtooth of the collector), port vs triangle cuts on allocation, collections and pause, `players` and `predict` per frame.
+- Not decidable with one run: fps and frame times. They rise in the order of the card time (77 / 90 / 105 fps, p99 25 / 22.5 / 17.75 ms), but on
+  this machine fps follows the hot processor (offline route above), and capped share differs (58 / 78 / 87 %). Baseline vs port fps (windows 71-86
+  vs 82-105) overlaps. The worst frame of the run (260 / 280 / 112 ms) is one frame each.
+- Allocation and pause baseline vs port (8.9 to 7.2 MB/s, 85 to 59 ms per 10 s): windows overlap (8.2-12.8 vs 6.1-9.2); same direction as the 11-20 batches.
+- `Shot` 113 to 53 us and `PelletFan` 233 to 93 us per event in triangle cuts: no commit there aims at them; one run; cause not looked at.
+- `vehicles` and `view` ms/s rise with fps; per frame they are flat.
+- Baseline has no `creatures` sub-scopes; its 24.0 is the whole scope.
+- Exit: every build prints heap corruption at exit and is killed (137) after the play, as on the offline route; all three runs complete (32-33 windows).
+
 ## What was done
 
 Issue titles as on GitHub. Commits in `git log aa5f5a79..HEAD`.
