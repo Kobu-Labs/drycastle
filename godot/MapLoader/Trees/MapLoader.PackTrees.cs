@@ -1137,10 +1137,16 @@ public sealed partial class MapLoader
         using (var v = Packed<System.Numerics.Vector4, Color>(b.Col)) arrays[(int)Mesh.ArrayType.Color] = v; // the tree's tint (rgb, halved) and what the piece is (a), read by pack_tree.gdshader
         using (var v = Packed<int, int>(b.I)) arrays[(int)Mesh.ArrayType.Index] = v;
         var mesh = (ArrayMesh)node.Mesh;
-        mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
+        mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays, NoBlendShapes, NoLods);
         mesh.SurfaceSetMaterial(mesh.GetSurfaceCount() - 1, _packMaterials[b.Material]);
         b.Return(); // the renderer has its own copy
     }
+
+    // passed instead of the defaults: left out, the binding makes a new empty Array and Dictionary (managed wrappers with finalizers) for every surface
+    static Godot.Collections.Array<Godot.Collections.Array>? _noBlendShapes;
+    static Godot.Collections.Dictionary? _noLods;
+    static Godot.Collections.Array<Godot.Collections.Array> NoBlendShapes => _noBlendShapes ??= new();
+    static Godot.Collections.Dictionary NoLods => _noLods ??= new();
 
     MeshInstance3D NewPackTileNode(PackTile tile, PackLayerKind kind)
     {

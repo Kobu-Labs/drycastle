@@ -325,7 +325,7 @@ public sealed partial class MapLoader
             if (hasNormals && norms.Count == verts.Count)
                 using (var v = Variant.CreateFrom(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(norms))) arrays[(int)Mesh.ArrayType.Normal] = v;
             using (var v = Variant.CreateFrom(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(cols))) arrays[(int)Mesh.ArrayType.Color] = v;
-            am.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
+            am.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays, NoBlendShapes, NoLods); // the shared empties (MapLoader.PackTrees.cs), not a new pair per tile
         }
         var half = tileM * 0.5f + 1f;
         am.CustomAabb = new Aabb(new Vector3(-half, y0 - reachY, -half), new Vector3(2 * half, y1 - y0 + 2 * reachY, 2 * half));
