@@ -792,7 +792,7 @@ public sealed partial class MapLoader
                 Near(pri, cardFar + c.AheadM);
                 if (pri <= cardFar + c.AheadM) _packWanted.Add((pri, d, PackLayerKind.Cards, key.Tx, key.Ty));
             }
-        _packWanted.Sort((a, b) => a.Pri != b.Pri ? a.Pri.CompareTo(b.Pri) : a.Kind.CompareTo(b.Kind)); // trees before the undergrowth of the same tile
+        _packWanted.Sort((a, b) => a.Pri != b.Pri ? a.Pri.CompareTo(b.Pri) : ((int)a.Kind).CompareTo((int)b.Kind)); // trees before the undergrowth of the same tile (as ints: Enum.CompareTo boxes both on every tie)
 
         _packScratch.Clear();
         foreach (var (key, t) in _packTiles)
