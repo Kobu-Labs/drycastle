@@ -230,6 +230,7 @@ public sealed partial class MapLoader
                 node.AddChild(own);
             }
             else node.AddChild(CreateObjectModel(o.Asset, o.Colour, out _));
+            if (UseDrawRanges) SetObjectDrawRange(node, o, scale);
         }
         AddObjectColliders(node, o.Asset, o.Solid);
         if (!o.Solid) // a prefab or pack model brings its own bodies (client): switch them off like an opened door
@@ -246,6 +247,32 @@ public sealed partial class MapLoader
         _objectNodes[o.Id] = node;
         _objectGroup[o.Id] = group;
         _objectAssets[o.Id] = o.Asset;
+    }
+
+    /// <summary>
+    /// Fade small map geometry out with distance (<see cref="DrawRangeRules"/>: placed objects by their size, detail patches) and drop the shadows of the
+    /// smallest objects. Set before Load. Off by default: the viewer and the editor look at the map from high above and want all of it.
+    /// </summary>
+    public bool UseDrawRanges { get; set; }
+
+    /// <summary>A placed object's range and shadow by its size as placed (the manifest size times the node's scale): every mesh of its model gets them.</summary>
+    void SetObjectDrawRange(Node3D node, PlacedObject o, Vector3 scale)
+    {
+        if (_assetManifest == null) ReadAssetManifest();
+        var s = (_assetManifest!.TryGetValue(o.Asset, out var e) ? e.Size : Vector3.One) * scale.Abs();
+        var range = DrawRangeRules.ObjectRangeM(s.X, s.Y, s.Z, o.Solid);
+        var shadow = DrawRangeRules.ObjectCastsShadow(s.X, s.Y, s.Z);
+        if (range <= 0 && shadow) return;
+        foreach (var g in Descendants(node).OfType<GeometryInstance3D>())
+        {
+            if (range > 0)
+            {
+                g.VisibilityRangeEnd = range;
+                g.VisibilityRangeEndMargin = range * DrawRangeRules.FadeShare;
+                g.VisibilityRangeFadeMode = GeometryInstance3D.VisibilityRangeFadeModeEnum.Self;
+            }
+            if (!shadow) g.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
+        }
     }
 
     /// <summary>The object's own model (<see cref="PlacedObject.Model"/>, a GLB inside the map directory), or null: none named, or it cannot be loaded.</summary>
