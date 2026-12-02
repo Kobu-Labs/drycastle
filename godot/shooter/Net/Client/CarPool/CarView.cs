@@ -58,6 +58,9 @@ internal sealed class CarView
     public byte WheelsOff;
     /// <summary>A trailer's tractor, load and moving nodes (null for every type that is not a trailer): it is drawn from its tractor, <see cref="RenderTrailers"/>.</summary>
     public TrailerView? Trailer;
+    /// <summary>The place and turn the render last wrote to <see cref="Node"/>: a vehicle that stands (most of them, parked) is not written again; <see cref="Placed"/> false writes it next frame.</summary>
+    public Vector3 PlacedPos, PlacedRot;
+    public bool Placed;
 
     static readonly string[] WheelNodeNames = { "wheel_fl", "wheel_fr", "wheel_rl", "wheel_rr" };
 

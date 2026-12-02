@@ -244,8 +244,12 @@ internal sealed class CorpsesClient
             if (!t.Thrown || t.AtRest) view.Freeze(); // the body lies still: no more skeleton or clip updates (#450)
             v.Feet = at;
             v.Node.Visible = !(_ctx.Remotes.TryGetValue(s.Owner, out var owner) && owner.Guess.Active); // the driver's guessed throw of this body is what is drawn until it has landed (#411)
-            v.Node.GlobalPosition = at + FloatOffset(id, at, t.Thrown) + Vector3.Up * t.PivotHeight;
-            v.Node.Basis = t.BasisFor(s.YawRad);
+            var place = at + FloatOffset(id, at, t.Thrown) + Vector3.Up * t.PivotHeight;
+            var basis = t.BasisFor(s.YawRad);
+            if (v.Placed && place.DistanceSquaredTo(v.PlacedPos) <= 1e-10f && basis.IsEqualApprox(v.PlacedBasis)) continue; // lies still (frozen too): no engine write
+            v.Node.GlobalPosition = place;
+            v.Node.Basis = basis;
+            v.PlacedPos = place; v.PlacedBasis = basis; v.Placed = true;
         }
         _targets.Corpse = NearestInReach();
     }
