@@ -4,13 +4,16 @@ using Drycastle.ShooterCore.Buildings.Destruction;
 using Drycastle.ShooterCore.Ice;
 using Drycastle.ShooterCore.Net;
 using Drycastle.ShooterCore.Waters;
+using Drycastle.ShooterCore.Weapons;
+using WaterPalettes = Drycastle.MapLoader.Waters.WaterPalettes;
 
 namespace Drycastle.Shooter.Ice;
 
 /// <summary>
 /// The client's ice sheet (docs/ice.md, #512): built on a worker right after the map loads, then the server's events applied to it (<see cref="IceReplica"/>) a frame's budget
 /// at a time, and its collision (<see cref="IceColliders"/>), the same as the server's, so shots and the prediction meet the same ice. The sheet is handed to
-/// <see cref="Water.Ice"/> once built. Events that come before it is built wait. Drawing it is #513.
+/// <see cref="Water.Ice"/> once built. Events that come before it is built wait. The look (#513): <see cref="IceRender"/> draws it, <see cref="IceFx"/> throws chips and
+/// shards, and <see cref="IceCalm"/> eases the waves of a frozen body to nothing (<see cref="WaterPalettes.SetCalm"/>), so the water never pokes through the slab.
 /// </summary>
 public partial class IceWorldNode : Node3D
 {
@@ -28,6 +31,10 @@ public partial class IceWorldNode : Node3D
     Node3D _mapRoot = null!;
     IceReplica? _replica;
     IceColliders? _colliders;
+    IceRender? _render;
+    IceFx? _fx;
+    IceCalm? _calm;
+    readonly List<(WaterBody Body, float Calm)> _calmed = [];
     readonly Queue<(EventKind Kind, byte[] Payload)> _early = new();
     readonly List<int> _changed = [];
     double _retryAt;
@@ -56,6 +63,9 @@ public partial class IceWorldNode : Node3D
         if (Current == this) Current = null;
         _colliders?.Dispose();
         _colliders = null;
+        _render?.Dispose();
+        _render = null;
+        if (_calm != null) { _calmed.Clear(); _calm.Reset(_calmed); ApplyCalm(); }
         if (_water.Ice.Sheet == _replica?.Sheet) _water.Ice.Sheet = null;
     }
 
@@ -76,10 +86,37 @@ public partial class IceWorldNode : Node3D
         if (_replica == null && !Install()) return;
         _changed.Clear();
         _replica!.Drain(_changed, DrainBudgetMs);
-        foreach (var t in _changed) _colliders!.Mark(t);
+        foreach (var t in _changed) { _colliders!.Mark(t); _render?.Mark(t); }
         var now = Time.GetTicksMsec() * 0.001;
         if (now >= _retryAt) { _retryAt = now + RetryEveryS; _replica.RetryResyncs(); }
         _colliders!.Process(now);
+        _render?.Process(now, Focus());
+        _calmed.Clear();
+        _calm!.Update((float)delta, _replica.Cycle.Phase, _calmed);
+        ApplyCalm();
+    }
+
+    /// <summary>The camera in map local metres (the meshes are sorted nearest first); the origin without one.</summary>
+    Vector3 Focus() => GetViewport()?.GetCamera3D() is { } cam ? _mapRoot.ToLocal(cam.GlobalPosition) : Vector3.Zero;
+
+    /// <summary>The waves of the bodies whose calm moved (the water surfaces, the boats' bob and the corpses on the waves read it).</summary>
+    void ApplyCalm()
+    {
+        foreach (var (body, calm) in _calmed) WaterPalettes.SetCalm(body, calm);
+    }
+
+    /// <summary>
+    /// Whether a shot, a shell or a blast ended on intact ice at the world point <paramref name="at"/>: then it throws ice chips and cracks, never the splash or the dirt
+    /// of <paramref name="size"/> (true). A bullet's own end (<paramref name="bullet"/>, from the shot) draws its chips; the server's small impact event for the same
+    /// bullet draws nothing, so a round is not drawn twice. False (nothing done) over open water, a hole or land, and without a screen.
+    /// </summary>
+    public bool Impact(Vector3 at, ImpactSize size, bool bullet = false)
+    {
+        if (_fx == null) return false;
+        var local = _mapRoot.ToLocal(at);
+        if (IceSurface.TopAt(_water, local.X, local.Y, local.Z) == null) return false;
+        if (bullet || size != ImpactSize.Puff) _fx.Chips(at, size);
+        return true;
     }
 
     bool Install()
@@ -95,6 +132,18 @@ public partial class IceWorldNode : Node3D
         _replica = new IceReplica(sheet, _cfg, melted: true) { RequestResync = tile => RequestResync?.Invoke(tile) };
         _water.Ice.Sheet = sheet;
         _colliders = new IceColliders(sheet, _mapRoot);
+        _calm = new IceCalm(sheet);
+        if (DisplayServer.GetName() != "headless")
+        {
+            _render = new IceRender(sheet, _mapRoot);
+            _fx = new IceFx { MapRoot = _mapRoot };
+            AddChild(_fx);
+            _replica.Carved += c =>
+            {
+                _render.Urgent(c.Tile.Position);
+                _fx.Carve(c);
+            };
+        }
         while (_early.Count > 0) { var (k, p) = _early.Dequeue(); if (_replica.Accepts(k, p)) _replica.Enqueue(k, p); }
         return true;
     }
@@ -107,5 +156,6 @@ public partial class IceWorldNode : Node3D
         _changed.Clear();
         _replica.Reset(_changed);
         _colliders?.MarkAll();
+        _render?.MarkAll();
     }
 }

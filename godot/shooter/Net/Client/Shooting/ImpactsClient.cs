@@ -1,5 +1,6 @@
 using Godot;
 using Drycastle.Shooter.Effects;
+using Drycastle.Shooter.Ice;
 using Drycastle.Shooter.Waters;
 using Drycastle.ShooterCore.Weapons;
 
@@ -105,6 +106,7 @@ public sealed class ImpactsClient
     {
         if (_ctx.World == null) return;
         var at = new Vector3(i.At.X, i.At.Y, i.At.Z);
+        if (i.Surface is not (SurfaceKind.Flesh or SurfaceKind.Metal) && IceWorldNode.Current?.Impact(at, i.Size) == true) return; // intact ice: chips, not dirt or a splash (docs/ice.md)
         if (i.Surface == SurfaceKind.Water)
         {
             WaterFx.Splash(_ctx.Owned, at, SplashSize(i.Size)); // the proper splash, scaled by the round (ticket #154)

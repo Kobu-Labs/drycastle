@@ -5,6 +5,9 @@ using Drycastle.ShooterCore.Net;
 
 namespace Drycastle.ShooterCore.Ice;
 
+/// <summary>A carve op that took cells: the tile, the sphere (quarter-cells, grid frame) and the indexes of the cells it removed.</summary>
+public readonly record struct IceCarve(IceTile Tile, CarveOp Op, int[] Cells);
+
 /// <summary>
 /// The client's copy of the ice (docs/ice.md, #512): the server's events about it, applied in the order it sent them. 36 IcePhase and 37 IceTick drive an
 /// <see cref="IceCycle"/> follower; 242 HouseCarve and 243 HouseCells of an ice tile's grid index go to that tile's <see cref="HouseReplica"/> (the same desync check as a
@@ -32,6 +35,9 @@ public sealed class IceReplica
     public int Queued => _queue.Count;
     /// <summary>Asks the server for an ice tile's removed cells again (249, with the tile's grid index).</summary>
     public Action<ushort>? RequestResync { get; set; }
+
+    /// <summary>Said for each carve op (a bullet, a blast, a vehicle) that took cells, as it is applied: the client's shards and crack sound. Not for a freeze or a thaw, nor a resync.</summary>
+    public event Action<IceCarve>? Carved;
 
     /// <summary>Whether this event is the ice's: 36-38, or a carve or cells message of one of the sheet's tiles.</summary>
     public bool Accepts(EventKind kind, ReadOnlySpan<byte> payload) => kind switch
@@ -81,6 +87,7 @@ public sealed class IceReplica
             {
                 var (outcome, r) = Of(tile).OnCarve(carve, _cfg);
                 if (r != null) changed.Add(tile.Position);
+                if (outcome == HouseReplica.CarveOutcome.Applied && r!.Carved.Length > 0) Carved?.Invoke(new IceCarve(tile, carve.Op, r.Carved));
                 if (outcome == HouseReplica.CarveOutcome.Desync) RequestResync?.Invoke(carve.House);
                 break;
             }

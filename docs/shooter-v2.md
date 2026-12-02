@@ -678,6 +678,9 @@ Not built:
   The surface is one-sided and flat (waves are per pixel); it takes depth from the `water.json` depth grid, so a
   version 1 map (no grid) has no fade at the bank. The full-screen underwater view and
   the SFX muffling were removed with diving (ADR 0023).
+- Ice (#513): the client draws the ice sheet (`godot/shooter/Ice/IceRender.cs`, opaque `ice.gdshader`, worker-meshed 16 m chunks), eases a frozen body's waves to 0
+  (`IceCalm`, `WaterPalettes.SetCalm`), draws no ripple, splash or wading on intact ice (ice chips and shards instead, `IceFx`), and plays placeholder `ice.crack` / `ice.chip`.
+  No footsteps on ice (one `footstep` sound, no surface types). docs/ice.md.
 - Turret: the knife can hit a turret through a wall; the owner leaving leaves the turret firing (kills still credit the
   departed id) (#123).
 - Aircraft: no way out of a turret or gunship except the streak's own end (#125, #126); the owner's body stays shootable

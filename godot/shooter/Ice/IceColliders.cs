@@ -14,7 +14,7 @@ namespace Drycastle.Shooter.Ice;
 /// changes all of them for a minute, so nothing here is done on the main thread beyond handing a finished mesh to the physics, a chunk at a time: a changed tile
 /// (<see cref="Mark"/>) is meshed on a worker at most once every <see cref="RebuildEveryS"/> seconds, a chunk whose faces did not change is not set again, and the finished
 /// meshes are set within a time budget a frame (<see cref="Process"/>), so the ice's collision may trail the cells by a second or two while a whole sheet is changing.
-/// Rendering is not here (#513).
+/// Rendering is <see cref="IceRender"/>'s (#513).
 /// </summary>
 public sealed class IceColliders : IDisposable
 {

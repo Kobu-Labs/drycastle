@@ -226,6 +226,17 @@ public sealed class Water
     }
 
     /// <summary>
+    /// <see cref="DepthAt(Vector3)"/> for what the client draws (wading splashes, wake rings, the swim pose): 0 where the body's ice is intact, since that is ground
+    /// (docs/ice.md); somebody the ice has just grown over is lifted onto it by the movement step.
+    /// </summary>
+    public float WetDepthAt(Vector3 feet)
+    {
+        var b = BodyAt(feet.X, feet.Z);
+        if (b is null || feet.Y >= b.SurfaceY || Ice.Sheet is { } s && s.Intact(b, feet.X, feet.Z)) return 0f;
+        return b.DepthAt(feet.X, feet.Z);
+    }
+
+    /// <summary>
     /// Fill the water fields of a movement state for the feet at <c>s.Position</c> (call before the step).
     /// <see cref="MoveState.WaterDepth"/> is the depth at the feet; <see cref="MoveState.ShoreDistance"/> is the distance
     /// to the body's shoreline, filled only in deep water (it decides whether a jump hops out).
