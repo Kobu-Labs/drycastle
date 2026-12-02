@@ -159,8 +159,8 @@ public sealed partial class MapLoader
     static PreparedChunk PrepareChunk(string glbPath, bool collisionOnly, bool merge)
     {
         var t = LoadTimers.Start();
-        var doc = new GltfDocument();
-        var state = new GltfState();
+        using var doc = new GltfDocument(); // released at return, not by the finalizer: the state holds the whole parsed chunk (the scene nodes are not its own)
+        using var state = new GltfState();
         var err = doc.AppendFromFile(glbPath, state);
         if (err != Error.Ok) throw new InvalidDataException($"glTF load failed ({err}): {glbPath}");
         t = LoadTimers.Lap("worker.chunk_parse", t);
@@ -223,7 +223,7 @@ public sealed partial class MapLoader
         for (var s = 0; s < mesh.GetSurfaceCount(); s++)
         {
             if (mesh.GetSurfacePrimitiveType(s) != Mesh.PrimitiveType.Triangles) continue;
-            var arrays = mesh.GetSurfaceArrays(s);
+            using var arrays = mesh.GetSurfaceArrays(s); // copied out below
             var verts = arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array();
             var index = arrays[(int)Mesh.ArrayType.Index];
             var idx = index.VariantType == Variant.Type.Nil ? System.Array.Empty<int>() : index.AsInt32Array();

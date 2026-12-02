@@ -487,8 +487,8 @@ public sealed partial class MapLoader
     /// </summary>
     static Node3D? ParseGltf(string path, Action<string, GltfState>? parsed = null, bool lods = false)
     {
-        var doc = new GltfDocument();
-        var state = new GltfState();
+        using var doc = new GltfDocument(); // released at return, not by the finalizer: nothing keeps the state (the scene nodes are not its own)
+        using var state = new GltfState();
         var err = doc.AppendFromFile(path, state);
         if (err != Error.Ok) throw new InvalidDataException($"glTF load failed ({err}): {path}");
         parsed?.Invoke(path, state);
