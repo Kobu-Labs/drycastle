@@ -159,24 +159,25 @@ public class WaterTests
     public void NoVerticalInputWhileSwimming()
     {
         var w = Lake();
-        // holding jump or crouch changes nothing: the body floats at the same height, with no vertical speed
+        // holding jump or crouch does not move the body: it floats at the same height, with no vertical speed (crouch only lowers the eyes)
         foreach (var held in new[] { MoveButtons.Jump, MoveButtons.Crouch, MoveButtons.Jump | MoveButtons.Crouch })
         {
             var s = At(w, 20, FloatFeetY, -20);
             for (var k = 0; k < 60; k++) Tick(ref s, w, In(held, 0, 1));
             Assert.Equal(FloatFeetY, s.Position.Y, 3);
             Assert.Equal(0f, s.Velocity.Y, 3);
-            Assert.Equal(Stance.Stand, s.Stance);
+            Assert.Equal(held.HasFlag(MoveButtons.Crouch) ? Stance.Crouch : Stance.Stand, s.Stance);
         }
     }
 
     [Fact]
-    public void CrouchInDeepWaterStandsUpAndSwimsAtSwimSpeed()
+    public void CrouchInDeepWaterDucksUnderAndSwimsAtSwimSpeed()
     {
         var w = Lake();
         var s = At(w, 20, 9f, -20);
         for (var k = 0; k < 60; k++) Tick(ref s, w, In(MoveButtons.Crouch, 0, 1));
-        Assert.Equal(Stance.Stand, s.Stance);
+        Assert.Equal(Stance.Crouch, s.Stance);
+        Assert.True(s.Position.Y + MovementStep.EyeHeight(s.Stance) < 10f); // the eyes are under the surface
         Assert.Equal(WaterConsts.SwimSpeed, new Vector2(s.Velocity.X, s.Velocity.Z).Length(), 2);
     }
 
