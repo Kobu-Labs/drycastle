@@ -73,11 +73,15 @@ public partial class DayNightCycle : Node3D
     public float Storm { get; private set; }
     /// <summary>Seconds the sky takes to go from clear to a full storm and back (environment.json storm.fade_seconds).</summary>
     public float StormFadeSeconds { get; set; } = 20f;
-    bool _stormOn;
+    /// <summary>0..1: how far the sky has turned to snow (Weather, #510): ramps toward the server's phase over <see cref="SnowFadeSeconds"/>; 0 offline. <see cref="SnowSky"/> turns it into light.</summary>
+    public float Snow { get; private set; }
+    /// <summary>Seconds the sky takes to go from clear to a full snowfall and back (environment.json weather.table "snow" fade_seconds).</summary>
+    public float SnowFadeSeconds { get; set; } = 25f;
+    bool _stormOn, _snowOn;
     float _flashAge = StormSky.FlashSeconds, _flashStrength;
 
-    /// <summary>The server's weather phase: the sky fades toward it.</summary>
-    public void SetStorm(bool on) => _stormOn = on;
+    /// <summary>The server's weather phase: the sky fades toward it (a storm's grey and a snowfall's pale overcast cross-fade when one follows the other).</summary>
+    public void SetWeather(WeatherPhase phase) { _stormOn = phase == WeatherPhase.Storm; _snowOn = phase == WeatherPhase.Snow; }
 
     /// <summary>A lightning strike: the sky and the ambient light flash for a moment, <paramref name="strength"/> 0..1 (stronger when near).</summary>
     public void Flash(float strength) { _flashAge = 0f; _flashStrength = Mathf.Clamp(strength, 0f, 1f); }
@@ -149,6 +153,7 @@ public partial class DayNightCycle : Node3D
     public override void _Process(double delta)
     {
         Storm = Drycastle.ShooterCore.Fsm.Ramp.MoveToward(Storm, _stormOn ? 1f : 0f, (float)delta / Mathf.Max(StormFadeSeconds, 0.1f));
+        Snow = Drycastle.ShooterCore.Fsm.Ramp.MoveToward(Snow, _snowOn ? 1f : 0f, (float)delta / Mathf.Max(SnowFadeSeconds, 0.1f));
         if (_flashAge < StormSky.FlashSeconds) _flashAge += (float)delta;
         if (_serverClock == null) _elapsed += delta;
         else
@@ -163,7 +168,7 @@ public partial class DayNightCycle : Node3D
 
     void Apply(double hour)
     {
-        var l = StormSky.Apply(DayCurve.Sample(hour, MinAmbient, MoonPeak, NightExposure), Storm, StormSky.FlashAt(_flashAge) * _flashStrength);
+        var l = SnowSky.Apply(StormSky.Apply(DayCurve.Sample(hour, MinAmbient, MoonPeak, NightExposure), Storm, StormSky.FlashAt(_flashAge) * _flashStrength), Snow);
         Lighting = l;
         NightFactor = l.NightFactor;
 

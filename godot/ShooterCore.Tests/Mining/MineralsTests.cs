@@ -56,6 +56,8 @@ public class MineralsTests
     public void HolystoneIsActiveOnlyAfterAPeacefulHolyMass()
     {
         Assert.False(MineralActivity.IsActive("holystone", default));
+        Assert.False(new MineralWorld().Snow);
+        Assert.True(new MineralWorld(Snow: true).Snow);
         Assert.False(MineralActivity.IsActive("holystone", new MineralWorld(HolyMassPeaceful: false)));
         Assert.True(MineralActivity.IsActive("holystone", new MineralWorld(HolyMassPeaceful: true)));
         Assert.True(MineralActivity.IsActive("zombite", default)); // a mineral with no rule is always active

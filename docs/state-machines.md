@@ -1965,17 +1965,20 @@ stateDiagram-v2
 
 ## Weather.Phase
 
-The village's sky: clear, or a thunderstorm that comes and goes by itself
+The village's sky: clear, or a thunderstorm or snow that comes and goes by itself
 
 ```mermaid
 stateDiagram-v2
     [*] --> Clear
     Clear --> Storm
     Storm --> Clear
+    Clear --> Snow
+    Snow --> Clear
 ```
 
-- **Clear**: Counts down every_minutes to the next storm.
-- **Storm**: Lasts lasting_minutes; a lightning strike every strike_seconds; Thundernite can be taken; the client's sky darkens.
+- **Clear**: Counts down every_minutes, then a weather of the table is picked by weight.
+- **Storm**: Lasts its lasting_minutes; a lightning strike every strike_seconds; Thundernite can be taken; the client's sky darkens and rain falls.
+- **Snow**: Lasts its lasting_minutes; no lightning; the client's sky turns a light overcast and snow falls; the Frostbite slice reads it (MineralWorld.Snow).
 
 ## WorldInterest.Relevance
 
