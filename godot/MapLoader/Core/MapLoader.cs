@@ -203,6 +203,7 @@ public sealed partial class MapLoader
         WindowsJson = File.Exists(windows) ? File.ReadAllText(windows) : ""; // only maps with hand-described building detail have it
         var bunkers = Path.Combine(mapDir, "bunkers.json");
         BunkersJson = File.Exists(bunkers) ? File.ReadAllText(bunkers) : ""; // only maps with an enterable bunker have it
+        ReadCeilings(mapDir); // the buildings with a room inside: only their roofs take snow (#514)
         ReadZonePoints(mapDir, manifest); // only maps with a zone that has usable ground have the file
         ReadMineralNodes(mapDir, manifest); // only maps with a static mineral node have the file
         ReadSoccerPitch(mapDir, manifest); // only maps with a soccer pitch have the file

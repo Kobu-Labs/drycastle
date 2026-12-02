@@ -4,6 +4,7 @@ using Drycastle.ShooterCore.Fsm;
 using Drycastle.ShooterCore.Glass;
 using NVec3 = System.Numerics.Vector3;
 using MapLoaderT = Drycastle.MapLoader.MapLoader;
+using SnowCoverT = Drycastle.MapLoader.Shaders.SnowCover;
 
 namespace Drycastle.Shooter.Buildings.Destruction;
 
@@ -147,8 +148,7 @@ public partial class HouseWorldNode : Node3D
             return null;
         }
         if (grids.Count == 0) return null;
-        _shader ??= GD.Load<Shader>(ShaderPath);
-        _texShader ??= GD.Load<Shader>(TexShaderPath);
+        LoadShaders();
         var node = new HouseWorldNode { Name = "HouseDestruction", _map = map, _cfg = cfg, _houses = new House?[grids.Max(g => g.Index) + 1] };
         var unplaced = 0;
         foreach (var g in grids)
@@ -398,6 +398,7 @@ public partial class HouseWorldNode : Node3D
                 h.Material.SetShaderParameter("grid_size", new Vector3(nx, ny, nz));
                 h.Material.SetShaderParameter("world_to_grid", toGrid);
                 h.Material.SetShaderParameter("edge_cells", edge);
+                h.Material.SetShaderParameter("snow_min_y", _map.HouseSnowMinY(g.Id)); // snow on the roof only (#514): the floors under it stay clear
                 h.FlatMaterial = h.Visual!.MaterialOverride;
                 h.Visual.MaterialOverride = h.Material;
             }
@@ -415,7 +416,7 @@ public partial class HouseWorldNode : Node3D
                     node.MaterialOverride = mat;
                 }
             h.CutMesh = new ArrayMesh();
-            h.Cut = new MeshInstance3D { Name = $"house_{g.Id}_cut", Mesh = h.CutMesh, MaterialOverride = MapLoaderT.SharedFlatMaterial };
+            h.Cut = new MeshInstance3D { Name = $"house_{g.Id}_cut", Mesh = h.CutMesh, MaterialOverride = _map.HouseFlatMaterial(g.Id) };
             _map.Root.AddChild(h.Cut);
         }
         if (h.Shape != null && GodotObject.IsInstanceValid(h.Shape) && (h.Collider == null || !GodotObject.IsInstanceValid(h.Collider.Node)))
@@ -482,6 +483,16 @@ public partial class HouseWorldNode : Node3D
     void RebuildCollider(House h)
     {
         if (h.Collider?.Update(h.Replica.Cells, MapToWorld) == true) _map.HouseGeometryChanged();
+    }
+
+    /// <summary>
+    /// Loads the discard shaders once (the shooter's warm-up calls it too). The flat one goes through <see cref="SnowCoverT.Splice"/>, which puts the shared snow code in (the roof of a
+    /// damaged house keeps its snow, #514); the textured one (fence walls) has none, as the intact textured fences have none.
+    /// </summary>
+    public static void LoadShaders()
+    {
+        _shader ??= SnowCoverT.Splice(GD.Load<Shader>(ShaderPath));
+        _texShader ??= GD.Load<Shader>(TexShaderPath);
     }
 
     /// <summary>Compiles the discard shaders (flat and textured) before the first carve: a speck with each material in front of the camera for half a second.</summary>

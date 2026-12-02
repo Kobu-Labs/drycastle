@@ -376,7 +376,7 @@ The Weather's first bad phase (table weight 3). Lasts a random `lasting_minutes`
 _Avoid_: rain, lightning storm
 
 **Snow**:
-The Weather's second bad phase (table weight 1, about three times rarer than a Thunderstorm). Lasts a random `lasting_minutes` (5 to 8). No lightning. The client's sky turns a lighter overcast than the storm's (`SnowSky`: pale grey, soft light, a little fog), flakes drift down slowly round the camera (`flake_amount`, none in a bunker or the garage) and a wind loop plays (quieter and muffled indoors). It is exposed to the world rules as `MineralWorld.Snow`, for Frostbite; no ground snow cover yet.
+The Weather's second bad phase (table weight 1, about three times rarer than a Thunderstorm). Lasts a random `lasting_minutes` (5 to 8). No lightning. The client's sky turns a lighter overcast than the storm's (`SnowSky`: pale grey, soft light, a little fog), flakes drift down slowly round the camera (`flake_amount`, none in a bunker or the garage) and a wind loop plays (quieter and muffled indoors). It is exposed to the world rules as `MineralWorld.Snow`, for Frostbite. The ground goes white with it: one global shader parameter `snow_cover` (0..1, eased with the sky) whitens every up-facing surface of the terrain, roads, roofs, props, tree crowns and ground patches, in the shader (no extra geometry); water and glass are left as they are. A building with a room inside (hollow house, bunker, church, office, garage) is white only above its ceiling, so its roof has snow and its floors do not.
 _Avoid_: blizzard, winter
 
 **Aircraft**:
