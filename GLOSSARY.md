@@ -867,7 +867,7 @@ A crystal in the world that holds one Mineral (#401). It never goes away (a fant
 _Avoid_: crystal spawn, pickup
 
 **Labradorite**:
-A real-life Mineral got from a Labrador (a Pet whose look has `fetches` in `animals.json`: the three labradors of `dog`, rare: `weight` 0.1 against 1 for any other look, about one round in four has one). A thrown grenade within `GrenadeFetch.NoticeM` (12 m) of one makes the nearest run to it (Animal state Fetch), out of its Pen too; at the grenade it takes it in its mouth, the fuse starts over (`CarrySeconds`, 2.5 s) and it runs off from the thrower (Flee). The grenade blows up in its mouth, the dog dies of the blast, and labradorite lies there for a minute as any dynamic Mineral node. A dog killed on the way drops the grenade and leaves nothing; a fuse that runs out before it got there is a plain blast.
+A real-life Mineral got from a Labrador (a Pet whose look has `fetches` in `animals.json`: the three labradors of `dog`, rare: `weight` 0.1 against 1 for any other look, about one round in four has one). A thrown grenade within `GrenadeFetch.NoticeM` (12 m) of one makes the nearest run to it (Animal state Fetch), out of its Pen too; at the grenade it takes it in its mouth, the fuse starts over (`CarrySeconds`, 5 s) and it runs off from the thrower (Flee). The grenade blows up in its mouth, the dog dies of the blast, and labradorite lies there for a minute as any dynamic Mineral node. A dog killed on the way drops the grenade and leaves nothing; a fuse that runs out before it got there is a plain blast.
 _Avoid_: dog bomb
 
 **Frostbite**:
