@@ -11,6 +11,8 @@
 > (`perf/vps_bots_test.sh`, `perf/vps_summary.py`, raw logs in `vps-logs/`).
 >
 > The client in the same fight (one client with a window against 64 bots), its repeatable test, baseline numbers and the first batches of fixes (2026-11-20): `client-64-bots.md`
+>
+> Client numbers from 2026-12-02 on come from one measuring machine (ssh host `gpu`), with its own route and fight tests and baseline: `baseline-gpu.md`
 > (`perf/vps_client_test.sh`, `perf/client_summary.py`, logs in `client-logs/`).
 
 
