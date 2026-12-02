@@ -215,6 +215,17 @@ public class MineralDropTests
     }
 
     [Fact]
+    public void ARoundsNodeOutlivesADropsMinuteAndGoesWithTheRound()
+    {
+        var set = new MineralNodeSet();
+        var opal = set.AddForRound("opal", new System.Numerics.Vector3(1, 2, 3))!;
+        Assert.True(MineralNodeSet.IsDynamic(opal));
+        Assert.Empty(set.Expire(10_000));
+        Assert.True(set.ClearDrops());
+        Assert.NotEqual(opal.Id, set.AddForRound("opal", default)!.Id); // a new id, so a client moves the crystal
+    }
+
+    [Fact]
     public void ADynamicNodeRoundTripsInTheNodesPayload()
     {
         var set = new MineralNodeSet();

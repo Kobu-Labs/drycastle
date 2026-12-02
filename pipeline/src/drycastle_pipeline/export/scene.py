@@ -235,7 +235,7 @@ def _plan_terrain(
     # the water and the patches are worked out on the terrain as it is, then the terrain is carved to the beds
     pplan = plan_patches(load_edits(edits_path), parcels_doc.get("origin_epsg5514"), base, types)
     wrules = water_rules(rules_path)
-    scene.water = plan_water(ground_units(parcels_doc), base, pplan.patches, wrules, water_kinds(types))
+    scene.water = plan_water(ground_units(parcels_doc), base, pplan.patches, wrules, water_kinds(types), parcels_doc.get("origin_epsg5514"))
     scene.terrain = base.scaled(k) if k != 1 else base
     beds = [b.scaled(k) for b in scene.water.bodies] if k != 1 else scene.water.bodies
     carve_terrain(scene.terrain, beds, float(wrules["carve_blend_m"]))

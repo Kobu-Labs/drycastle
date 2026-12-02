@@ -82,12 +82,12 @@ public sealed class MineralsClient
     }
 
     /// <summary>
-    /// The crystal of a fantasy mineral is the crystal lab's <see cref="CrystalFx"/> (the pack's crystal rock, re-dressed; without the private pack it builds its own stand-in rock). A real-life stone has no
-    /// effects yet and gets the plain stand-in: a cluster of emissive prisms on a stone.
+    /// The crystal of a fantasy mineral is the crystal lab's <see cref="CrystalFx"/> (the pack's crystal rock, re-dressed; without the private pack it builds its own stand-in rock); so is that of a real-life
+    /// stone that is placed (<see cref="GemFx"/>). The other real-life stones get the plain stand-in: a cluster of emissive prisms on a stone.
     /// </summary>
     static Node3D MakeVisual(string mineralId)
     {
-        if (CrystalFx.Make(mineralId) is { } fx) return fx; // the crystal lab's model and effects (fantasy minerals); the real-life stones have none yet
+        if (CrystalFx.Make(mineralId) is { } fx) return fx; // the crystal lab's model and effects (fantasy minerals and the placed real-life stones)
         var root = new Node3D();
         root.AddChild(new MeshInstance3D
         {

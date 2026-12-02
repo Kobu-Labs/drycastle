@@ -29,6 +29,8 @@ internal sealed class MineralsServer
     readonly Func<bool> _storm;
     readonly Func<bool> _snow;
     readonly Water? _water;
+    readonly Func<IReadOnlyList<System.Numerics.Vector3>>? _opalSpots;
+    readonly Random? _rng;
 
     MineralBook? _book;
     Task<IReadOnlyList<MineralFind>>? _load;
@@ -42,9 +44,11 @@ internal sealed class MineralsServer
     /// <param name="storm">A thunderstorm is on (<see cref="Drycastle.Shooter.Net.Server.Weather.WeatherServer.Storm"/>): Thundernite's rule.</param>
     /// <param name="snow">It is snowing (<see cref="Drycastle.Shooter.Net.Server.Weather.WeatherServer.Snow"/>): Frostbite's rule.</param>
     /// <param name="water">The map's water, whose ice sheet says whether a node on a bed is under ice (a pick is refused then).</param>
+    /// <param name="opalSpots">Where the opal can stand: a spot in each hollow house (<see cref="Drycastle.ShooterCore.Buildings.HouseRooms"/>); each round it is in one of them, at random.</param>
     /// <param name="holyMassPeaceful">A Holy Mass was completed with no pastor killed, within holystone_seconds (60 s), and this round has not ended nor a new Mass begun (Holystone's rule, <see cref="HolyMassEvent.Peaceful"/>).</param>
-    public MineralsServer(ServerContext ctx, IProgressionStore? store, Func<IReadOnlyList<MineralDrop>> drops, Func<IReadOnlyList<MineralNodeSpec>> statics, Func<bool> holyMassPeaceful, Func<bool> storm, Func<bool>? snow = null, Water? water = null)
+    public MineralsServer(ServerContext ctx, IProgressionStore? store, Func<IReadOnlyList<MineralDrop>> drops, Func<IReadOnlyList<MineralNodeSpec>> statics, Func<bool> holyMassPeaceful, Func<bool> storm, Func<bool>? snow = null, Water? water = null, Func<IReadOnlyList<System.Numerics.Vector3>>? opalSpots = null, Random? rng = null)
     {
+        _opalSpots = opalSpots; _rng = rng;
         _ctx = ctx; _store = store; _drops = drops; _statics = statics; _holyMassPeaceful = holyMassPeaceful; _storm = storm; _snow = snow ?? (() => false); _water = water;
     }
 
@@ -69,9 +73,17 @@ internal sealed class MineralsServer
     {
         _nodes = new MineralNodeSet();
         var added = MineralNodeFile.AddTo(_nodes, _statics(), m => GD.PrintErr($"server: mineral node skipped, {m}"));
-        _active = ActiveNow();
         GD.Print($"server: {added} mineral node(s)");
+        PlaceOpal();
+        _active = ActiveNow();
         foreach (var d in _drops()) _nodes.AddDrop(d);
+    }
+
+    /// <summary>The opal of the round stands in a random hollow house until the round ends. A map without hollow houses has none.</summary>
+    void PlaceOpal()
+    {
+        if (_opalSpots?.Invoke() is not { Count: > 0 } spots || _rng == null) return;
+        if (_nodes!.AddForRound("opal", spots[_rng.Next(spots.Count)]) is { } node) GD.Print($"server: opal in a house at ({node.Position.X:F0}, {node.Position.Y:F0}, {node.Position.Z:F0})");
     }
 
     /// <summary>What the activity rules look at, read from the server's other parts.</summary>
@@ -96,10 +108,14 @@ internal sealed class MineralsServer
         else GD.PrintErr($"server: no free mineral node id for the dropped {drop.MineralId}");
     }
 
-    /// <summary>A round starts: the drops of the last one are gone.</summary>
+    /// <summary>A round starts: the drops of the last one are gone and the opal moves to another house.</summary>
     public void RoundStart()
     {
-        if (_nodes?.ClearDrops() == true) NodesChanged();
+        if (_nodes == null) return;
+        var gone = _nodes.ClearDrops();
+        var before = _nodes.Nodes.Count;
+        PlaceOpal();
+        if (gone || _nodes.Nodes.Count > before) NodesChanged();
     }
 
     void LoadBook()
