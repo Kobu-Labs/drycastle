@@ -579,6 +579,7 @@ public partial class Shooter : Node3D
         _map.CollisionOnly = cfg.Str("role", "client") == "server"; // the server never draws the map
         Drycastle.MapLoader.MapLoader.PerfLambert = cfg.Flag("perf-lambert"); // measurement: Lambert diffuse, no specular on the flat map material and the tree-cut shaders
         if (cfg.Str("perf-tree-range") is { Length: > 0 } treeRange) System.Environment.SetEnvironmentVariable("DRYCASTLE_PACK_NEAR_M", treeRange); // measurement: pack tree near_m, read where pack_trees.json is loaded (MapLoader.PackTrees.cs)
+        Drycastle.Shooter.Net.Client.Fauna.AnimalsClient.PerfAnimalsFar = cfg.Flag("perf-animals-far"); // measurement: animals beyond the draw distance are drawn and animated as before
         _map.MergeChunkMeshes = !_map.CollisionOnly && DisplayServer.GetName() != "headless" && !cfg.Flag("perf-nomerge"); // a drawing client draws a chunk as a few meshes per material (#441); the viewer keeps one node per piece
         _map.UseDrawRanges = !_map.CollisionOnly && DisplayServer.GetName() != "headless" && !cfg.Flag("perf-noranges"); // small objects and detail patches fade out with distance (DrawRangeRules); the viewer draws everything
         if (File.Exists(Path.Combine(dir, "garage.json"))) // the village: what the map has on the mechanic garage's ground (#320): two baked trees (not solid) and two spawn candidates (not used: nobody spawns in a sealed shed)

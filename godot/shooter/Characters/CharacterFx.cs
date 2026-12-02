@@ -40,6 +40,7 @@ public sealed partial class CharacterView : Node3D
     bool _flailFrozen;
     Node3D? _aim;
     bool _aimed, _shooting;
+    bool _armsOn; // what _arms.Active was last set to: set only on a change (an engine call per remote a frame otherwise)
     float _fireTimer;
     /// <summary>Flash the muzzle on every animated shot. Off for real remote players (the server's shot events flash them); on for the pose demo.</summary>
     public bool FlashOnShot;
@@ -161,7 +162,7 @@ public sealed partial class CharacterView : Node3D
         if (_anim != null)
             foreach (var n in new[] { "Idle", "Walk", "Run", "Walk_Carry", "Run_Carry" })
                 if (_anim.HasAnimation(n)) _anim.GetAnimation(n).LoopMode = Animation.LoopModeEnum.Linear;
-        _hand = null; _grip = null; _arms = null; _aim = null; _aimed = false; _look = null;
+        _hand = null; _grip = null; _arms = null; _aim = null; _aimed = false; _armsOn = false; _look = null;
         if (_skeleton != null && _mesh?.Skin != null)
         {
             PrepareMesh(_mesh, path);
@@ -403,7 +404,7 @@ public sealed partial class CharacterView : Node3D
     {
         TakeOverStepping();
         _sinceStep += delta;
-        if (_sinceStep < FarUpdate.Interval(GetViewport()?.GetCamera3D(), GlobalPosition, PlayerHitBox.StandHeight)) return;
+        if (_sinceStep < FarUpdate.Interval(this, GlobalPosition, PlayerHitBox.StandHeight)) return;
         StepNow(_sinceStep);
         _sinceStep = 0f;
     }
@@ -436,7 +437,7 @@ public sealed partial class CharacterView : Node3D
     void SetAimed(bool aimed)
     {
         if (_arms == null || _aim == null) return;
-        _arms.Active = aimed;
+        if (aimed != _armsOn) { _armsOn = aimed; _arms.Active = aimed; }
         if (aimed == _aimed) return;
         _aimed = aimed;
         if (_held != null && GodotObject.IsInstanceValid(_held)) _held.Reparent(WeaponParent(), false);

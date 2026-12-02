@@ -34,9 +34,9 @@ internal sealed class TargetsClient
         var retag = !dummy && r.TagSquad != squad && _ctx.Names.ContainsKey(id); // only a change rebuilds the text
         if (retag) r.TagSquad = squad;
         if (r.Tag is not { } label || !GodotObject.IsInstanceValid(label)) return;
-        label.Visible = show;
+        if (show != r.TagShows) { r.TagShows = show; label.Visible = show; } // set on a change only: an engine call per player a frame otherwise
         if (dummy) return;
-        label.Modulate = FriendTagTint;
+        if (!r.TagTinted) { r.TagTinted = true; label.Modulate = FriendTagTint; }
         if (retag) label.Text = squad == 0 ? _sandbox.NameTag(id, _ctx.Names[id]) : Strings.F("squad.tag", _sandbox.NameTag(id, _ctx.Names[id]), match.SquadNameOf(squad));
     }
 

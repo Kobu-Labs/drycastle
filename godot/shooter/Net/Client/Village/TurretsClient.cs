@@ -43,6 +43,9 @@ internal sealed class TurretsClient
         public VehicleFx.Damage Smoke = null!;
         public ushort Owner;
         public byte LastState = 255;
+        /// <summary>The place and yaw last written: a turret that stands still is not written again every frame (NaN yaw: never written).</summary>
+        public Vector3 PlacedPos;
+        public float PlacedYaw = float.NaN;
     }
 
     /// <summary>The sentry's model (scripts/military_kit/make_sentry_turret_model.py): nodes `stand`, `gun` (yaws), `muzzle`, `eject`.</summary>
@@ -104,9 +107,14 @@ internal sealed class TurretsClient
             if (!_ctx.WorldEntities.Entities.TryGetValue(id, out var e)) continue;
             var s = e.State;
             var p = s.Position;
-            v.Node.GlobalPosition = new Vector3(p.X, p.Y, p.Z);
-            if (v.Gun != null) v.Gun.Rotation = new Vector3(0, s.YawRad, 0); // the stand stays put, only the gun turns
-            else v.Node.Rotation = new Vector3(0, s.YawRad, 0);
+            var at = new Vector3(p.X, p.Y, p.Z);
+            if (float.IsNaN(v.PlacedYaw) || at.DistanceSquaredTo(v.PlacedPos) > 1e-10f) { v.Node.GlobalPosition = at; v.PlacedPos = at; }
+            if (!(MathF.Abs(s.YawRad - v.PlacedYaw) <= 1e-5f)) // NaN: the first frame
+            {
+                v.PlacedYaw = s.YawRad;
+                if (v.Gun != null) v.Gun.Rotation = new Vector3(0, s.YawRad, 0); // the stand stays put, only the gun turns
+                else v.Node.Rotation = new Vector3(0, s.YawRad, 0);
+            }
             var ghost = TurretRules.IsGhost(s.State);
             v.Node.Visible = !ghost || v.Owner == _ctx.MyId;
             if (ghost)

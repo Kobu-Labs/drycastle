@@ -7,7 +7,7 @@ namespace Drycastle.Shooter.Wildlife;
 /// The loose limbs of an animal a vehicle threw: legs, neck, head, tail and ears (<see cref="AnimalFlailBones"/>) swing by their own weight as the body flies, rolls and lands,
 /// instead of holding the clip's pose on a body turned whole. Each bone's far end is a point with inertia and weight in the world, pulled back to where the clip has it and held
 /// within the bone's swing; the bone is turned to point at it. Not physics of the body: where the animal is and how it rolls is as before (the server's place, the client's
-/// tumble), so nothing here can move it. A picture of each client's own. Runs as a skeleton modifier, after the animation; costs nothing while <see cref="Amount"/> is 0.
+/// tumble), so nothing here can move it. A picture of each client's own. Runs as a skeleton modifier, after the animation; off while <see cref="Amount"/> is 0 and the limbs are back on the clip.
 /// </summary>
 public sealed partial class AnimalFlail : SkeletonModifier3D
 {
@@ -28,15 +28,26 @@ public sealed partial class AnimalFlail : SkeletonModifier3D
     float _blend;
     bool _seeded;
 
-    /// <summary>0 = the clip as it is, 1 = fully loose. A landed body keeps a lower value: the limbs lie slack.</summary>
-    public float Amount { get; set; }
+    /// <summary>0 = the clip as it is, 1 = fully loose. A landed body keeps a lower value: the limbs lie slack. The modifier runs only from a throw until the looseness has died out after it.</summary>
+    public float Amount
+    {
+        get => _amount;
+        set
+        {
+            _amount = value;
+            if (value > 0f) { _rested = false; if (!_on) { _on = true; Active = true; } }
+            else if (_rested && _on) { _on = false; Active = false; } // off here, not in the modification: the next Amount after the limbs are back on the clip
+        }
+    }
+    float _amount;
+    bool _on, _rested;
     /// <summary>The ground's height under a body that lies (world): no loose end goes under it. Null in the air.</summary>
     public float? FloorY { get; set; }
 
     /// <returns>Null when the rig has no bone that swings.</returns>
     public static AnimalFlail? Create(Skeleton3D sk)
     {
-        var f = new AnimalFlail { Name = "AnimalFlail", Active = true };
+        var f = new AnimalFlail { Name = "AnimalFlail", Active = false };
         for (var b = 0; b < sk.GetBoneCount(); b++) // parents come before their children: a neck is turned before the head on it
         {
             if (AnimalFlailBones.Classify(sk.GetBoneName(b)) is not { } kind) continue;
@@ -59,6 +70,7 @@ public sealed partial class AnimalFlail : SkeletonModifier3D
         if (_blend <= 0.001f)
         {
             if (_seeded) { foreach (var j in _joints) j.Seeded = false; _seeded = false; } // the next throw starts from the clip's pose
+            if (Amount <= 0f) _rested = true;
             return;
         }
         _seeded = true;

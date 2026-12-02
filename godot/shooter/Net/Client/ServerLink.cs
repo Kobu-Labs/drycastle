@@ -79,7 +79,7 @@ internal sealed class ServerLink
     {
         for (var guard = 0; guard < 10000; guard++)
         {
-            var r = Conn.Service(0);
+            using var r = Conn.Service(0); // the Array is a native object: disposed here, not left to the finalizer
             var ev = (ENetConnection.EventType)(long)r[0];
             if (ev is ENetConnection.EventType.None or ENetConnection.EventType.Error) break;
             var peer = (ENetPacketPeer)r[1].AsGodotObject();

@@ -47,7 +47,8 @@ internal sealed class RemotesClient
                 r.ShownYaw = s.Yaw; r.ShownPitch = s.Pitch;
                 if (dead) _flings.End(id);
                 TumbleRemote(id, r, at, s.Yaw, dead && TargetDummies.IsDummyId(id) || r.GuessRagdoll, dt);
-                _pounce.LieRemote(id, r, at); // the one the demon has pinned lies on its back
+                if (_pounce.LieRemote(id, r, at)) r.Placed = false; // the one the demon has pinned lies on its back
+                if (r.State == EntityState.InVehicle) r.Placed = false; // the seat places a rider after this (SeatsClient.PlaceRiders)
                 // a killed player's thrown corpse is its own entity: the body standing at the death spot would be a ghost behind it
                 r.Node.Visible = guessed || !(dead && !TargetDummies.IsDummyId(id) && BodyReplaced(id, dead)); // the harvester's victim is in the machine, then inside its bale: no body at the spot where it died // riders are drawn in their seat (the server puts the body there), seated rather than standing
                 r.View?.SetStance(r.State == EntityState.InVehicle ? (r.RideStanding ? Stance.Stand : Stance.Crouch) : r.Stance); // a rider sits; the gunner in a ring stands
@@ -105,7 +106,7 @@ internal sealed class RemotesClient
     void TumbleRemote(ushort id, RemotePlayer r, Vector3 at, float yaw, bool dummyDown, float dt)
     {
         var t = r.Tumble;
-        if (_flings.TryActive(id, out var fling) && !dummyDown) { _flings.PoseRemote(id, r, fling, at, yaw, dt); return; } // in the Bigfoot's fist or flying from it (#360)
+        if (_flings.TryActive(id, out var fling) && !dummyDown) { r.Placed = false; _flings.PoseRemote(id, r, fling, at, yaw, dt); return; } // in the Bigfoot's fist or flying from it (#360)
         if (!dummyDown) { if (t.Thrown) { t.Reset(); r.View?.SetRagdoll(false); } }
         else
         {
@@ -114,9 +115,14 @@ internal sealed class RemotesClient
             if (t.Thrown) r.View?.SetRagdoll(true, t.Amount, t.AtRest);
         }
         r.TumbleLast = at;
-        if (r.View != null) r.View.Position = t.Thrown ? new Vector3(0, -RagdollTumble.Half, 0) : Vector3.Zero;
-        r.Node.GlobalPosition = t.Thrown ? at + Vector3.Up * t.PivotHeight : at;
-        r.Node.Basis = t.Thrown ? t.BasisFor(yaw) : new Basis(Vector3.Up, yaw);
+        var place = t.Thrown ? at + Vector3.Up * t.PivotHeight : at;
+        var basis = t.Thrown ? t.BasisFor(yaw) : new Basis(Vector3.Up, yaw);
+        var offset = !r.Placed || r.PlacedThrown != t.Thrown;
+        if (!offset && place.DistanceSquaredTo(r.PlacedAt) <= 1e-10f && basis.IsEqualApprox(r.PlacedBasis)) return; // stands still: no engine write
+        if (offset && r.View != null) r.View.Position = t.Thrown ? new Vector3(0, -RagdollTumble.Half, 0) : Vector3.Zero;
+        r.Node.GlobalPosition = place;
+        r.Node.Basis = basis;
+        r.PlacedAt = place; r.PlacedBasis = basis; r.PlacedThrown = t.Thrown; r.Placed = true;
     }
 
 

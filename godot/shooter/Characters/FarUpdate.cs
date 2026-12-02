@@ -13,13 +13,14 @@ public static class FarUpdate
     public const float Near = 30f, Far = 60f, NearOffScreen = 10f;
     public const float MidInterval = 1f / 30f, FarInterval = 1f / 15f, OffScreenInterval = 0.2f;
 
-    /// <summary>Seconds between updates for something <paramref name="height"/> m tall standing at <paramref name="at"/>; 0 means every frame.</summary>
-    public static float Interval(Camera3D? cam, Vector3 at, float height)
+    /// <summary>Seconds between updates for something <paramref name="height"/> m tall standing at <paramref name="at"/> (in <paramref name="from"/>'s view); 0 means every frame.</summary>
+    public static float Interval(Node from, Vector3 at, float height)
     {
-        if (cam == null) return 0f;
-        var d2 = at.DistanceSquaredTo(cam.GlobalPosition);
+        CreatureLod.BeginFrame(from); // the camera and its view planes once a frame for every caller, not a camera lookup and three frustum calls per body
+        if (!CreatureLod.HasCamera) return 0f;
+        var d2 = at.DistanceSquaredTo(CreatureLod.Eye);
         if (d2 <= NearOffScreen * NearOffScreen) return 0f;
-        var seen = cam.IsPositionInFrustum(at) || cam.IsPositionInFrustum(at + Vector3.Up * (height * 0.5f)) || cam.IsPositionInFrustum(at + Vector3.Up * height);
+        var seen = CreatureLod.InView(at) || CreatureLod.InView(at + Vector3.Up * (height * 0.5f)) || CreatureLod.InView(at + Vector3.Up * height);
         if (!seen) return OffScreenInterval;
         if (d2 <= Near * Near) return 0f;
         return d2 <= Far * Far ? MidInterval : FarInterval;

@@ -22,6 +22,8 @@ sealed class VehicleWheels
     readonly Basis _barsRest;
     readonly float _lock;
     readonly float[] _rolled;
+    readonly float[] _shownRoll, _shownSteer; // what was last written to each wheel and steer parent: a wheel that stands is not written again (NaN: never written)
+    float _shownBars = float.NaN;
     float _speed, _curvature, _lastX, _lastZ, _lastYaw;
     bool _hasLast;
 
@@ -29,6 +31,8 @@ sealed class VehicleWheels
     {
         _wheels = wheels; _steer = steer; _radius = radius; _arm = arm; _bars = bars; _lock = lockRad;
         _wheelRest = new Basis[wheels.Length]; _rolled = new float[wheels.Length]; _steerRest = new Basis[wheels.Length];
+        _shownRoll = new float[wheels.Length]; _shownSteer = new float[wheels.Length];
+        Array.Fill(_shownRoll, float.NaN); Array.Fill(_shownSteer, float.NaN);
         for (var i = 0; i < wheels.Length; i++) { _wheelRest[i] = wheels[i].Basis; if (steer[i] != null) _steerRest[i] = steer[i]!.Basis; }
         if (bars != null) _barsRest = bars.Basis;
     }
@@ -75,13 +79,34 @@ sealed class VehicleWheels
         var tan = MathF.Tan(frontAngle);
         for (var i = 0; i < _wheels.Length; i++)
         {
-            if (!GodotObject.IsInstanceValid(_wheels[i])) continue;
             _rolled[i] = Mathf.Wrap(_rolled[i] + WheelMath.RollDelta(speed, _radius[i], dt), -Mathf.Pi, Mathf.Pi);
-            _wheels[i].Basis = new Basis(Vector3.Right, _rolled[i]) * _wheelRest[i];
-            if (_steer[i] is { } p && GodotObject.IsInstanceValid(p))
-                p.Basis = _steerRest[i] * new Basis(Vector3.Up, reach > 0 && _arm[i] < reach ? MathF.Atan(_arm[i] / reach * tan) : frontAngle);
+            RollWheel(i);
+            SteerWheel(i, reach > 0 && _arm[i] < reach ? MathF.Atan(_arm[i] / reach * tan) : frontAngle);
         }
-        if (_bars != null && GodotObject.IsInstanceValid(_bars)) _bars.Basis = _barsRest * new Basis(Vector3.Up, frontAngle);
+        SteerBars(frontAngle);
+    }
+
+    /// <summary>Writes wheel <paramref name="i"/>'s roll unless it is the one already written (a standing vehicle's wheels are not written every frame).</summary>
+    void RollWheel(int i)
+    {
+        if (MathF.Abs(_rolled[i] - _shownRoll[i]) <= 1e-5f || !GodotObject.IsInstanceValid(_wheels[i])) return;
+        _shownRoll[i] = _rolled[i];
+        _wheels[i].Basis = new Basis(Vector3.Right, _rolled[i]) * _wheelRest[i]; // about the parent's X over the rest pose, whichever way the model's wheel is turned
+    }
+
+    /// <summary>Turns wheel <paramref name="i"/>'s steer parent (if it has one) to <paramref name="a"/> about its own Y, unless it is turned so already.</summary>
+    void SteerWheel(int i, float a)
+    {
+        if (_steer[i] is not { } p || MathF.Abs(a - _shownSteer[i]) <= 1e-5f || !GodotObject.IsInstanceValid(p)) return;
+        _shownSteer[i] = a;
+        p.Basis = _steerRest[i] * new Basis(Vector3.Up, a); // about the parent's own Y: a raked fork turns about its tilted axis
+    }
+
+    void SteerBars(float a)
+    {
+        if (_bars == null || MathF.Abs(a - _shownBars) <= 1e-5f || !GodotObject.IsInstanceValid(_bars)) return;
+        _shownBars = a;
+        _bars.Basis = _barsRest * new Basis(Vector3.Up, a);
     }
 
     /// <summary>One frame, from where and how the vehicle is drawn (its root's place and yaw).</summary>
@@ -98,17 +123,16 @@ sealed class VehicleWheels
         var front = 0f;
         for (var i = 0; i < _wheels.Length; i++)
         {
-            if (!GodotObject.IsInstanceValid(_wheels[i])) continue;
             // each wheel keeps its own roll: its radius is its own (the bike's two differ)
             _rolled[i] = Mathf.Wrap(_rolled[i] + WheelMath.RollDelta(_speed, _radius[i], dt), -Mathf.Pi, Mathf.Pi);
-            _wheels[i].Basis = new Basis(Vector3.Right, _rolled[i]) * _wheelRest[i]; // about the parent's X over the rest pose, whichever way the model's wheel is turned
-            if (_steer[i] is { } p && GodotObject.IsInstanceValid(p))
+            RollWheel(i);
+            if (_steer[i] != null)
             {
                 var a = WheelMath.SteerAngle(_arm[i], _curvature, _lock);
-                p.Basis = _steerRest[i] * new Basis(Vector3.Up, a); // about the parent's own Y: a raked fork turns about its tilted axis
+                SteerWheel(i, a);
                 if (MathF.Abs(a) > MathF.Abs(front)) front = a;
             }
         }
-        if (_bars != null && GodotObject.IsInstanceValid(_bars)) _bars.Basis = _barsRest * new Basis(Vector3.Up, front);
+        SteerBars(front);
     }
 }
