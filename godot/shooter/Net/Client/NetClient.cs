@@ -222,8 +222,8 @@ public partial class NetClient : Node
     CropCrushClient _crush = null!;
     /// <summary>glass.json (set by the host); the defaults when it sets none.</summary>
     public GlassConfig GlassData = new();
-    /// <summary>environment.json <c>storm</c> (set by the host): the rain's amount and level on the client.</summary>
-    public StormLook StormData = new();
+    /// <summary>environment.json <c>weather</c> (set by the host): the rain's and the snow's amount and level on the client.</summary>
+    public WeatherLook WeatherData = new();
     MineralsClient _minerals = null!;
     WeatherClient _weather = null!;
     HuntsClient _hunts = null!;
@@ -307,7 +307,7 @@ public partial class NetClient : Node
         Chat = new ChatClient(Ctx, ItemData, CompanionData, Squads);
         TeamAdmin = new TeamsClient(Ctx, Chat);
         _minerals = new MineralsClient(Ctx);
-        _weather = new WeatherClient(Ctx, StormData);
+        _weather = new WeatherClient(Ctx, WeatherData);
         Loadouts = new LoadoutClient(Ctx, PerkData, Chat);
         _streaks = new KillstreaksClient(Ctx, Loadouts);
         _streaks.Used += id => _missile.OnStreakUsed(id);
@@ -545,7 +545,7 @@ public partial class NetClient : Node
         _groundItems.Render();
         _crates.Render();
         _minerals.Render();
-        _weather.Render(); // the rain round the camera and its sound
+        _weather.Render(); // the rain and the snow round the camera and their sound
         _turrets.Render();
     }
 
