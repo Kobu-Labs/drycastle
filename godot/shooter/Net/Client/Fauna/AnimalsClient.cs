@@ -80,6 +80,10 @@ internal sealed class AnimalsClient : IStandingBodies
         /// <summary>The loose limbs of the thrown body, one per skeleton of the model; empty for a rig with none (it is thrown as a rigid body).</summary>
         public List<AnimalFlail> Flail = new();
         public Vector3 LastFeet;
+        /// <summary>Time since its last update while it is updated at a lower rate (<see cref="CreatureLod"/>).</summary>
+        public double Owed;
+        public bool Manual;
+        public byte Stride;
         public bool SeenFeet;
         /// <summary>The driver's own picture of a throw by the vehicle it drives, shown before the server's arrives (<see cref="ThrowGuess"/>).</summary>
         public readonly ThrowGuess Guess = new();
@@ -99,7 +103,19 @@ internal sealed class AnimalsClient : IStandingBodies
         /// <summary>Client clock time until which the animal is highlighted for its watcher (<see cref="Mark"/>, #473); 0 = not marked.</summary>
         public double MarkedUntil;
         public bool MarkShown;
+        /// <summary>The feet and yaw last written upright: one that stands is not written again every frame (NaN yaw: write it; the tumble and a flyer's pose write their own).</summary>
+        public Vector3 PlacedFeet;
+        public float PlacedYaw = float.NaN;
+        /// <summary>Hidden and not stepped for being beyond the draw distance (<see cref="AnimalDrawM"/>).</summary>
+        public bool Far;
     }
+
+    /// <summary>
+    /// An animal farther than this from the camera (m, times the view's zoom: a scope or binoculars still show it) is hidden and not animated; the interest range sends
+    /// them out to 800 m, where they are a few pixels. Flyers (seen against the sky) and a marked one keep being drawn. <c>--perf-animals-far</c> turns it off (A/B measurement).
+    /// </summary>
+    const float AnimalDrawM = 300f;
+    public static bool PerfAnimalsFar;
 
     readonly Dictionary<ushort, AnimalView> _animals = new();
 
@@ -153,6 +169,7 @@ internal sealed class AnimalsClient : IStandingBodies
     {
         v.Node.Visible = !e.Dormant;
         v.Node.ProcessMode = e.Dormant ? Node.ProcessModeEnum.Disabled : Node.ProcessModeEnum.Inherit; // an AnimationPlayer keeps playing while hidden otherwise
+        v.Far = false; // shown again: the render hides it once more if it is still far
         if (e.Dormant) { v.Guess.Reset(); v.SeenServer = false; return; }
         v.Shown = 255; v.HitUntil = 0; v.Toggle = AnimalRules.HitToggled(e.State.State);
         v.SeenFly = false;
@@ -249,7 +266,7 @@ internal sealed class AnimalsClient : IStandingBodies
     /// <summary>A pet that died of a hit (it has no corpse) goes in a puff where it stood; an animal that expired or was removed just leaves. Runs before <see cref="OnDespawned"/> frees the node.</summary>
     void OnDespawnedFor(ushort id, WorldDespawnReason reason)
     {
-        if (reason != WorldDespawnReason.Destroyed || !_animals.TryGetValue(id, out var v)) return;
+        if (reason != WorldDespawnReason.Destroyed || !_animals.TryGetValue(id, out var v) || v.Far) return; // a far one is hidden where it was last drawn: no puff there
         var height = v.HitBox.Count == 3 ? v.HitBox[1] : 0.5f;
         PetFx.Puff(_ctx.Owned, v.Node.GlobalPosition + Vector3.Up * (height / 2), height);
     }
@@ -269,11 +286,32 @@ internal sealed class AnimalsClient : IStandingBodies
         TickMarks();
         var rt = _ctx.RenderTick;
         var now = Time.GetTicksMsec() / 1000.0;
-        var dt = (float)_ctx.Root.GetProcessDeltaTime();
+        var frameDt = _ctx.Root.GetProcessDeltaTime();
+        CreatureLod.BeginFrame(_ctx.Root.GetViewport().GetCamera3D());
         var car = GuessCar();
         foreach (var (id, v) in _animals)
         {
             if (!_ctx.WorldEntities.Entities.TryGetValue(id, out var e) || e.Dormant) continue;
+            // beyond the draw distance it is hidden and its clip stops (the node's process off, as for a dormant one); back in range it is placed at once
+            var far = !PerfAnimalsFar && !v.Def.Flies && !v.Guess.Active && v.MarkedUntil <= _ctx.Now && CreatureLod.Beyond(new Vector3(e.State.Position.X, e.State.Position.Y, e.State.Position.Z), AnimalDrawM);
+            var back = false;
+            if (far != v.Far)
+            {
+                v.Far = far;
+                v.Node.Visible = !far;
+                v.Node.ProcessMode = far ? Node.ProcessModeEnum.Disabled : Node.ProcessModeEnum.Inherit;
+                back = !far;
+                v.Owed = 0;
+                if (back) v.Stride = 0;
+            }
+            if (far) continue;
+            // far or out of view it is updated every few frames, with the time it missed; a body that is thrown, guessed or tumbling keeps the full rate
+            if (!v.SeenFeet || v.Tumbling || v.Guess.Active) v.Stride = 1;
+            else if (CreatureLod.Stale(v.Stride, id)) v.Stride = CreatureLod.OfAnimal(new Vector3(e.State.Position.X, e.State.Position.Y, e.State.Position.Z), AnimalRules.StateOf(e.State.State) is AnimalState.Idle or AnimalState.Eat);
+            var slow = v.Stride > 1;
+            var due = back || CreatureLod.Due(id, v.Stride);
+            var dt = (float)CreatureLod.Pace(v.Anim, ref v.Manual, ref v.Owed, frameDt, slow, due);
+            if (!due) continue;
             var raw = e.State.State;
             var state = AnimalRules.StateOf(raw);
             if (e.Buf.At(rt) is { } s)
@@ -358,11 +396,15 @@ internal sealed class AnimalsClient : IStandingBodies
         return p.State.Afloat || !RunOver.Contacts(p.State.Speed) ? null : p;
     }
 
+    PhysicsRayQueryParameters3D? _groundQuery;
+
     /// <summary>The ground's height under a guessed throw (one ray down through the static world), or null where there is none: the guess lands and rolls on the ground it is over, not at the height it left.</summary>
     public float? GroundUnder(NVec3 at)
     {
         var from = new Vector3(at.X, at.Y + 3f, at.Z);
-        var hit = _ctx.World.GetWorld3D().DirectSpaceState.IntersectRay(PhysicsRayQueryParameters3D.Create(from, from + Vector3.Down * 40f, CollisionRules.StaticMask(MoverKind.Animal)));
+        var q = _groundQuery ??= PhysicsRayQueryParameters3D.Create(from, from, CollisionRules.StaticMask(MoverKind.Animal)); // one query object, refilled per call (every guessed throw, every frame)
+        q.From = from; q.To = from + Vector3.Down * 40f;
+        var hit = _ctx.World.GetWorld3D().DirectSpaceState.IntersectRay(q);
         return hit.Count > 0 ? hit["position"].AsVector3().Y : null;
     }
 
@@ -395,10 +437,15 @@ internal sealed class AnimalsClient : IStandingBodies
         foreach (var f in v.Flail) { f.Amount = !v.Tumbling ? 0f : flying ? 1f : AnimalLyingFlail; f.FloorY = v.Tumbling && low ? feet.Y + AnimalLimbClearance : null; }
         if (!v.Tumbling)
         {
-            v.Node.GlobalPosition = feet;
-            v.Node.Rotation = new Vector3(0, yaw, 0);
+            if (!(MathF.Abs(yaw - v.PlacedYaw) <= 1e-5f) || feet.DistanceSquaredTo(v.PlacedFeet) > 1e-10f) // one that stands is not written again (NaN: write)
+            {
+                v.Node.GlobalPosition = feet;
+                v.Node.Rotation = new Vector3(0, yaw, 0);
+                v.PlacedFeet = feet; v.PlacedYaw = v.Def.Flies ? float.NaN : yaw; // a flyer's pose (PoseFlyer) turns the node after this
+            }
             return;
         }
+        v.PlacedYaw = float.NaN; // the tumble writes the whole transform
         // in the air it spins at the full rate; rolling on along the ground it turns as fast as it goes, so the roll dies with its speed
         if (flying) v.Roll += Mathf.Min(AnimalRollRate, speed / Mathf.Max(v.HitBox.Count == 3 ? v.HitBox[0] / 2 : 0.2f, AnimalRollRadiusMin)) * dt;
         else v.Roll = Mathf.MoveToward(v.Roll, Mathf.Round((v.Roll - Mathf.Pi / 2) / Mathf.Pi) * Mathf.Pi + Mathf.Pi / 2, AnimalSettleRate * dt); // on a side, whichever is nearer

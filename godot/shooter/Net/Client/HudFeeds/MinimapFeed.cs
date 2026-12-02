@@ -25,6 +25,7 @@ internal sealed class MinimapFeed
     }
 
     /// <summary>Anyone but me who is not a teammate (FFA: everyone else).</summary>
+    Func<ushort, bool>? _isMapEnemy; // the method group as one delegate, not one per vehicle per frame
     bool IsMapEnemy(ushort id) => id != _ctx.MyId && !_ctx.Match.AreFriends(_ctx.MyId, id);
 
     public void Update()
@@ -38,7 +39,7 @@ internal sealed class MinimapFeed
         {
             if (c.Destroyed) continue;
             _ctx.Cars.SeatOccupants.TryGetValue(c.Id, out var others); // an enemy on any seat: not on the map (#313)
-            if (HudLogic.HideEnemyOccupiedVehicle(c.Driver, others, _ctx.MyId, IsMapEnemy)) continue;
+            if (HudLogic.HideEnemyOccupiedVehicle(c.Driver, others, _ctx.MyId, _isMapEnemy ??= IsMapEnemy)) continue;
             if (_ctx.Vehicles != null && c.Kind < _ctx.Vehicles.Vehicles.Count && _intel.ScudTruckHidden(_ctx.Vehicles.Vehicles[c.Kind])) continue; // the Scud event's truck is not on any map until it is found
             _carDots.Add(new Vector2(c.Node.GlobalPosition.X, c.Node.GlobalPosition.Z));
         }

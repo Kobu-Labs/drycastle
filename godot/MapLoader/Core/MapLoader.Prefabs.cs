@@ -102,7 +102,7 @@ public sealed partial class MapLoader
     /// <summary>A pack texture as a material wears it: decoded, at most <see cref="PrefabTextureMax"/>, with mipmaps, on the GPU; null when the file is missing or unreadable. Any thread.</summary>
     static Texture2D? DecodePrefabTexture(string path)
     {
-        var img = File.Exists(path) ? Image.LoadFromFile(path) : null;
+        using var img = File.Exists(path) ? Image.LoadFromFile(path) : null; // the texture holds a copy on the GPU, not the image
         if (img == null || img.IsEmpty()) return null;
         if (img.GetWidth() > PrefabTextureMax || img.GetHeight() > PrefabTextureMax)
         {

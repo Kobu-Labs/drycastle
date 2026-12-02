@@ -230,6 +230,7 @@ public sealed partial class MapLoader
                 node.AddChild(own);
             }
             else node.AddChild(CreateObjectModel(o.Asset, o.Colour, out _));
+            if (UseDrawRanges) SetObjectDrawRange(node, o, scale);
         }
         AddObjectColliders(node, o.Asset, o.Solid);
         if (!o.Solid) // a prefab or pack model brings its own bodies (client): switch them off like an opened door
@@ -246,6 +247,32 @@ public sealed partial class MapLoader
         _objectNodes[o.Id] = node;
         _objectGroup[o.Id] = group;
         _objectAssets[o.Id] = o.Asset;
+    }
+
+    /// <summary>
+    /// Fade small map geometry out with distance (<see cref="DrawRangeRules"/>: placed objects by their size, detail patches) and drop the shadows of the
+    /// smallest objects. Set before Load. Off by default: the viewer and the editor look at the map from high above and want all of it.
+    /// </summary>
+    public bool UseDrawRanges { get; set; }
+
+    /// <summary>A placed object's range and shadow by its size as placed (the manifest size times the node's scale): every mesh of its model gets them.</summary>
+    void SetObjectDrawRange(Node3D node, PlacedObject o, Vector3 scale)
+    {
+        if (_assetManifest == null) ReadAssetManifest();
+        var s = (_assetManifest!.TryGetValue(o.Asset, out var e) ? e.Size : Vector3.One) * scale.Abs();
+        var range = DrawRangeRules.ObjectRangeM(s.X, s.Y, s.Z, o.Solid);
+        var shadow = DrawRangeRules.ObjectCastsShadow(s.X, s.Y, s.Z);
+        if (range <= 0 && shadow) return;
+        foreach (var g in Descendants(node).OfType<GeometryInstance3D>())
+        {
+            if (range > 0)
+            {
+                g.VisibilityRangeEnd = range;
+                g.VisibilityRangeEndMargin = range * DrawRangeRules.FadeShare;
+                g.VisibilityRangeFadeMode = GeometryInstance3D.VisibilityRangeFadeModeEnum.Self;
+            }
+            if (!shadow) g.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
+        }
     }
 
     /// <summary>The object's own model (<see cref="PlacedObject.Model"/>, a GLB inside the map directory), or null: none named, or it cannot be loaded.</summary>
@@ -450,14 +477,26 @@ public sealed partial class MapLoader
         return ParseGltf(path);
     }
 
-    /// <summary>Parses a glTF file into a scene; <paramref name="parsed"/> sees its state first (the texture prefetch reads its materials).</summary>
-    static Node3D? ParseGltf(string path, Action<string, GltfState>? parsed = null)
+    /// <summary>Normal merge angle (degrees) of the generated LODs: Godot's import default.</summary>
+    const float LodNormalMergeDeg = 60f;
+
+    /// <summary>
+    /// Parses a glTF file into a scene; <paramref name="parsed"/> sees its state first (the texture prefetch reads its materials). With <paramref name="lods"/>
+    /// every mesh gets LODs (the engine then picks a simpler one by its size on screen, shadow passes included): the importer meshes are simplified before
+    /// they become drawable, which welds the vertices that share a position, UV and colour itself. 0.1-4 ms a model (Synty props), so worker threads only.
+    /// </summary>
+    static Node3D? ParseGltf(string path, Action<string, GltfState>? parsed = null, bool lods = false)
     {
-        var doc = new GltfDocument();
-        var state = new GltfState();
+        using var doc = new GltfDocument(); // released at return, not by the finalizer: nothing keeps the state (the scene nodes are not its own)
+        using var state = new GltfState();
         var err = doc.AppendFromFile(path, state);
         if (err != Error.Ok) throw new InvalidDataException($"glTF load failed ({err}): {path}");
         parsed?.Invoke(path, state);
+        if (lods)
+        {
+            using var noBones = new Godot.Collections.Array();
+            foreach (var m in state.GetMeshes()) m.Mesh?.GenerateLods(LodNormalMergeDeg, 0f, noBones);
+        }
         return doc.GenerateScene(state) as Node3D;
     }
 
@@ -473,9 +512,10 @@ public sealed partial class MapLoader
     /// <summary>
     /// Starts parsing glTF files on a worker thread, one after another, so the loader (and the game's model caches) find them parsed:
     /// <see cref="TryTakeGltf"/> hands each one out once. A file already asked for is not parsed twice. With <paramref name="textures"/> a prefab's
-    /// pack textures are decoded ahead too (<see cref="PrefetchPrefabTextures"/>); a collision-only load draws nothing.
+    /// pack textures are decoded ahead too (<see cref="PrefetchPrefabTextures"/>); a collision-only load draws nothing. The files <paramref name="lods"/> says yes
+    /// to (full paths) get LODs (<see cref="ParseGltf"/>); one parsed without a prefetch never does (the viewer, a model asked for later).
     /// </summary>
-    public static void PrefetchGltf(IEnumerable<string> paths, bool textures = false)
+    public static void PrefetchGltf(IEnumerable<string> paths, bool textures = false, Func<string, bool>? lods = null)
     {
         var todo = new List<(string Path, System.Threading.Tasks.TaskCompletionSource<Node3D?> Done)>();
         foreach (var p in paths.Select(Path.GetFullPath).Distinct())
@@ -491,7 +531,7 @@ public sealed partial class MapLoader
             {
                 if (GltfStop) { done.TrySetCanceled(); continue; } // the game is closing: leave the rest unparsed
                 var t = LoadTimers.Start();
-                try { done.SetResult(ParseGltf(p, textures ? PrefetchPrefabTextures : null)); }
+                try { done.SetResult(ParseGltf(p, textures ? PrefetchPrefabTextures : null, lods?.Invoke(p) == true)); }
                 catch (Exception e) { done.SetException(e); }
                 LoadTimers.Lap("worker.gltf_small", t);
             }
@@ -540,17 +580,24 @@ public sealed partial class MapLoader
     void PrefetchObjectModels(string objectsPath, IEnumerable<string> morePaths)
     {
         var paths = new List<string>(); // the objects' files first (needed first), then the pack trees' (needed last)
+        var lods = new HashSet<string>(); // the placed objects' templates (full paths: prefabs, pack models, prims), once per asset: the pack trees and own models get none
         if (File.Exists(objectsPath))
         {
             using var doc = JsonDocument.Parse(File.ReadAllText(objectsPath));
             var list = ParseObjects(doc.RootElement.GetProperty("objects"));
             _objectsAhead = (list, ParseCables(doc.RootElement));
             foreach (var asset in list.Select(o => o.Asset).Distinct())
-                if (TemplatePath(asset, out _) is { } p) paths.Add(p);
+                if (TemplatePath(asset, out _) is { } p)
+                {
+                    paths.Add(p);
+                    if (!CollisionOnly) lods.Add(Path.GetFullPath(p));
+                }
             if (!CollisionOnly) foreach (var o in list) if (OwnModelPath(o) is { } own) paths.Add(own);
         }
-        paths.AddRange(morePaths);
-        PrefetchGltf(paths, !CollisionOnly);
+        var more = morePaths.ToList();
+        paths.AddRange(more);
+        lods.ExceptWith(more.Select(Path.GetFullPath)); // a model that is also a pack tree's stays as its tile builder reads it
+        PrefetchGltf(paths, !CollisionOnly, lods.Contains);
     }
 
     // ---- parcel-run fragments ----

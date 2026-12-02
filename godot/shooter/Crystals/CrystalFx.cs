@@ -15,6 +15,8 @@ namespace Drycastle.Shooter.Crystals;
 /// </summary>
 public abstract partial class CrystalFx : Node3D
 {
+    /// <summary>The crystal shader's glow, for a <see cref="Tick"/> that sets it every frame (a StringName once, not a string converted each call).</summary>
+    protected static readonly StringName GlowParam = "glow";
     public static readonly string[] Ids = { "pheonixite", "thundernite", "smetiskomite", "rosaline", "frostbite", "futbalitrine", "povodnovite", "kulturite", "bloodstone", "magmorite", "venomite", "zombite", "nazium", "holystone", "brothers_stone", "senin", "dubovite", "hovnovite", "micin", "marihuanite", "emerald", "sapphire", "opal", "agate", "diamond", "labradorite" };
 
     public abstract string Id { get; }

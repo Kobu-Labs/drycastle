@@ -4,6 +4,7 @@ using Drycastle.Shooter.Net.Client.Aviation;
 using Drycastle.ShooterCore.Net;
 using Drycastle.ShooterCore.Vehicles;
 using Drycastle.ShooterCore.Wildlife;
+using Drycastle.Shooter.Characters;
 
 namespace Drycastle.Shooter.Net.Client.Fauna;
 
@@ -38,6 +39,8 @@ internal sealed class FlocksClient
         public Transform3D MeshLocal;
         public float FlapHz;
         public bool Started;
+        public double Owed;
+        public byte Stride;
         public int Birds;
         public FlockSpecies Kind = null!;
     }
@@ -134,9 +137,9 @@ internal sealed class FlocksClient
         foreach (var id in _aircraft.Ids)
             if (_ctx.WorldEntities.Entities.TryGetValue(id, out var e) && e.Buf.At(rt) is { } s) Add(id, new Godot.Vector3(s.Pos.X, s.Pos.Y, s.Pos.Z), AircraftAvoidRadiusM);
         if (_ctx.Vehicles != null)
-            foreach (var (id, v) in _ctx.Cars.ById)
+            foreach (var v in _ctx.Cars.All) // not ById: foreach over IReadOnlyDictionary boxes its enumerator
                 if (!v.Destroyed && v.Kind < _ctx.Vehicles.Vehicles.Count && _ctx.Vehicles.Vehicles[v.Kind] is { Medium: VehicleMedium.Air } def && GodotObject.IsInstanceValid(v.Node))
-                    Add(ObstacleVehicleKey + id, v.Node.GlobalPosition, def.HalfLength + VehicleRotorReachM);
+                    Add(ObstacleVehicleKey + v.Id, v.Node.GlobalPosition, def.HalfLength + VehicleRotorReachM);
         if (_obstacleLast.Count > _flockObstacles.Count + 8) _obstacleLast.Clear(); // an aircraft that is gone leaves its last place behind; start over rather than grow
     }
 
@@ -147,11 +150,18 @@ internal sealed class FlocksClient
         _flockClock += delta;
         var rt = _ctx.RenderTick;
         CollectFlockObstacles(delta, rt);
+        CreatureLod.BeginFrame(_ctx.Root.GetViewport().GetCamera3D());
         foreach (var (id, v) in _flocks)
         {
             if (!_ctx.WorldEntities.Entities.TryGetValue(id, out var e) || e.Dormant) continue;
+            if (!v.Started) v.Stride = 1;
+            else if (CreatureLod.Stale(v.Stride, id)) v.Stride = CreatureLod.Of(new Vector3(e.State.Position.X, e.State.Position.Y, e.State.Position.Z));
+            v.Owed += delta;
+            if (!CreatureLod.Due(id, v.Stride)) continue; // far or out of view: the birds keep their places until the flock's turn
+            var step = v.Owed; v.Owed = 0;
+            v.Started = true;
             var goal = e.Buf.At(rt) is { } s ? new System.Numerics.Vector3(s.Pos.X, s.Pos.Y, s.Pos.Z) : e.State.Position;
-            v.Swarm.Step((float)Math.Min(delta, 0.1), goal, e.State.State == (byte)FlockState.Scatter, _flockObstacles);
+            v.Swarm.Step((float)Math.Min(step, 0.1), goal, e.State.State == (byte)FlockState.Scatter, _flockObstacles);
             var mm = v.Node.Multimesh;
             for (var i = 0; i < v.Swarm.Count; i++)
             {

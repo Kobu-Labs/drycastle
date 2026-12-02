@@ -3,6 +3,7 @@ using Drycastle.Shooter.Churches;
 using Drycastle.Shooter.Citizens;
 using Drycastle.ShooterCore.Citizens;
 using Drycastle.ShooterCore.Net;
+using Drycastle.Shooter.Characters;
 
 namespace Drycastle.Shooter.Net.Client.Parish;
 
@@ -60,9 +61,15 @@ public sealed class CitizensClient
         var rt = _ctx.RenderTick;
         var hideIn = ChurchInterior.Visible ? null : ChurchDoorNode.Current?.Shell; // doors shut, camera outside: whoever is in the church is not drawn
         var mass = _mass.State;
+        CreatureLod.BeginFrame(_ctx.Root.GetViewport().GetCamera3D());
+        var dt = _ctx.Root.GetProcessDeltaTime();
         foreach (var (id, view) in _views)
         {
             if (!_ctx.WorldEntities.Entities.TryGetValue(id, out var e)) continue;
+            if (CreatureLod.Stale(view.Stride, id)) view.Stride = CreatureLod.Of(new Vector3(e.State.Position.X, e.State.Position.Y, e.State.Position.Z));
+            var due = CreatureLod.Due(id, view.Stride);
+            view.Pace(dt, view.Stride > 1, due);
+            if (!due) continue; // far or out of view: it keeps its place and pose until its turn
             if (e.Buf.At(rt) is { } s)
             {
                 view.GlobalPosition = new Vector3(s.Pos.X, s.Pos.Y, s.Pos.Z);

@@ -86,10 +86,12 @@ internal sealed class Scoreboard
         return p;
     }
 
+    static readonly StringName ScoreboardAction = "scoreboard"; // StringName once: read every frame, a string would be converted each call
+
     /// <summary>Per frame: shown while Tab is held (not typing in the chat box) and on the end screen.</summary>
     public void Tick(bool chatOpen)
     {
-        var want = (Input.IsActionPressed("scoreboard") && !chatOpen) || _state.Phase == MatchPhase.Ending; // Tab completes in the chat box
+        var want = (Input.IsActionPressed(ScoreboardAction) && !chatOpen) || _state.Phase == MatchPhase.Ending; // Tab completes in the chat box
         if (want != _shown || (want && _dirty)) Show(want);
     }
 

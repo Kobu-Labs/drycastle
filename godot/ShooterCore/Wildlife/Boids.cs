@@ -132,8 +132,9 @@ public sealed class BoidSwarm
     Vector3 Avoidance(int i, IReadOnlyList<BoidObstacle> obstacles)
     {
         var total = Vector3.Zero;
-        foreach (var o in obstacles)
+        for (var k = 0; k < obstacles.Count; k++) // by index: foreach over the interface boxes an enumerator per bird per frame
         {
+            var o = obstacles[k];
             var r = _pos[i] - o.Position;
             var vrel = _vel[i] - o.Velocity;
             var vv = vrel.LengthSquared();
@@ -152,8 +153,9 @@ public sealed class BoidSwarm
     /// <summary>A bird the aircraft overtook is carried out to the sphere's surface (and loses the part of its speed that pointed in): it slides round the body.</summary>
     void KeepOut(int i, IReadOnlyList<BoidObstacle> obstacles)
     {
-        foreach (var o in obstacles)
+        for (var k = 0; k < obstacles.Count; k++)
         {
+            var o = obstacles[k];
             var d = _pos[i] - o.Position;
             var dist = d.Length();
             if (dist >= o.Radius) continue;

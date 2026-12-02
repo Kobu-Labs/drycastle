@@ -11,7 +11,7 @@ namespace Drycastle.MapLoader.Trees;
 /// </summary>
 static class TreeCutShaders
 {
-    const string Param = "tree_cut", UnderParam = "tree_cut_under", FarParam = "tree_cut_far";
+    static readonly StringName Param = "tree_cut", UnderParam = "tree_cut_under", FarParam = "tree_cut_far"; // StringName once: set every frame, a string would be converted each call
     static readonly Vector4 FarOff = new(-1, 0, -1, 0);
     static readonly Vector4 Off = new(0, 0, -1, 0);
     static bool _added;
@@ -43,6 +43,7 @@ static class TreeCutShaders
         SnowCover.EnsureGlobal();
         var code = ReadEmbedded(resource).Replace("// @include tree_cut", ReadEmbedded("tree_cut.gdshaderinc")).Replace("// @include snow_cover", ReadEmbedded("snow_cover.gdshaderinc"))
             .Replace("CULL_MODE", cull);
+        if (MapLoader.PerfLambert) code = code.Replace("diffuse_burley", "diffuse_lambert").Replace("specular_schlick_ggx", "specular_disabled"); // measurement: --perf-lambert
         return new Shader { Code = code };
     }
 

@@ -207,15 +207,16 @@ internal sealed class PounceClient
         return null;
     }
 
-    /// <summary>Everyone else's view of the victim: their character lies on its back under the demon, head towards (sin yaw, cos yaw), then gets up. Called after the remote is placed.</summary>
-    public void LieRemote(ushort id, RemotePlayer r, Vector3 at)
+    /// <summary>Everyone else's view of the victim: their character lies on its back under the demon, head towards (sin yaw, cos yaw), then gets up. Called after the remote is placed; true when it moved the body.</summary>
+    public bool LieRemote(ushort id, RemotePlayer r, Vector3 at)
     {
-        if (id != _pv.LieVictim || _pLie <= 0.001f) return;
+        if (id != _pv.LieVictim || _pLie <= 0.001f) return false;
         var k = Smooth(_pLie);
         var d = PounceHeadDir();
         var down = new Basis(Vector3.Up, _pv.Yaw) * new Basis(Vector3.Right, Mathf.Pi / 2); // head to +d, face up
         var lie = at - d * (DemonBrain.LyingHalfM + 0.025f) + Vector3.Up * 0.13f; // the feet end, so the body is centred on where it was held; the back's thickness off the floor
         r.Node.Basis = new Basis(r.Node.Basis.GetRotationQuaternion().Slerp(down.GetRotationQuaternion(), k));
         r.Node.GlobalPosition = r.Node.GlobalPosition.Lerp(lie, k);
+        return true;
     }
 }

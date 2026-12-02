@@ -104,7 +104,7 @@ public sealed partial class HolystoneFx : CrystalFx
     protected override void Tick(double dt)
     {
         var breathe = 1f + P.F("breathe", 0.25f) * Mathf.Sin((float)Time * P.F("breathe_speed", 0.6f));
-        _crystal.SetShaderParameter("glow", P.F("base_glow", 0.9f) * breathe);
+        _crystal.SetShaderParameter(GlowParam, P.F("base_glow", 0.9f) * breathe);
         _light.LightEnergy = P.F("light_energy", 0.9f) * breathe;
         for (var i = 0; i < MaxCandles; i++)
         {

@@ -142,10 +142,12 @@ public sealed class MineralsClient
         return Strings.F("hud.mineral.hold", InputBindings.Name("interact"), Minerals.Find(v.Node.MineralId)?.Name ?? v.Node.MineralId);
     }
 
+    static readonly StringName InteractAction = "interact"; // StringName once: read every tick, a string would be converted each call
+
     /// <summary>Runs on the input tick: the hold of the interact key at the node in reach; completed, it sends the pick once.</summary>
     public void Tick(double dt)
     {
-        var use = Input.MouseMode == Input.MouseModeEnum.Captured && Input.IsActionPressed("interact");
+        var use = Input.MouseMode == Input.MouseModeEnum.Captured && Input.IsActionPressed(InteractAction);
         if (_hold.Tick(use, _near != null, dt, MineralRules.HoldSeconds) && _near is { } id)
             _ctx.Send(EventKind.MineralPick, MineralRules.EncodePick(id));
     }

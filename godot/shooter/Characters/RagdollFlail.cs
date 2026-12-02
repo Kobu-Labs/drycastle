@@ -24,15 +24,29 @@ public sealed partial class RagdollFlail : SkeletonModifier3D
     float _blend; // 0..1 since the flail began, so the limbs leave the clip pose smoothly
     const float BlendTime = 0.12f;
 
-    /// <summary>0 = the clip as it is, 1 = full flail. A landed body keeps a lower value so the limbs lie loose.</summary>
-    public float Amount { get; set; }
+    /// <summary>0 = the clip as it is, 1 = full flail. A landed body keeps a lower value so the limbs lie loose. The modifier runs only while it is above 0 (a body standing costs no call a frame).</summary>
+    public float Amount
+    {
+        get => _amount;
+        set
+        {
+            _amount = value;
+            var on = value > 0.001f;
+            if (on == _on) return;
+            _on = on;
+            Active = on;
+            if (!on) _blend = 0f; // the next throw eases in from the clip pose again
+        }
+    }
+    float _amount;
+    bool _on;
     /// <summary>Hold the pose (a body at rest): time stops, so the limbs stay where they landed.</summary>
     public bool Frozen { get; set; }
 
     /// <returns>Null when the rig lacks the limb bones.</returns>
     public static RagdollFlail? Create(Skeleton3D sk)
     {
-        var f = new RagdollFlail { Name = "RagdollFlail", Active = true };
+        var f = new RagdollFlail { Name = "RagdollFlail", Active = false };
         var rng = new RandomNumberGenerator();
         rng.Randomize();
         Vector3 Phase() => new(rng.Randf() * Mathf.Tau, rng.Randf() * Mathf.Tau, rng.Randf() * Mathf.Tau);

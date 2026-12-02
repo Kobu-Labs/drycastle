@@ -36,6 +36,11 @@ public partial class DayNightCycle : Node3D
     public DayClock LocalClock { get; set; } = new();
     public float MinAmbient { get; set; } = 0.10f;
 
+    /// <summary>Measurement only (PerfRoute): the clock held at this hour; null runs it.</summary>
+    public double? FreezeHour { get; set; }
+    /// <summary>Measurement only (PerfRoute --perf-noshadow): the sun never casts shadows, whatever the hour.</summary>
+    public bool ForceNoShadow { get; set; }
+
     /// <summary>TEST (/night, this client only): the moon's peak light, and the night exposure. Reset by <see cref="ResetNightTuning"/>.</summary>
     public float MoonPeak { get; set; } = DayCurve.MoonPeakEnergy;
     public float NightExposure { get; set; } = DayCurve.ExposureNight;
@@ -99,7 +104,10 @@ public partial class DayNightCycle : Node3D
     /// </summary>
     public const float GlowThreshold = 2f, GlowRamp = 1f, GlowCap = 16f;
 
-    readonly DirectionalLight3D _sun = new() { ShadowEnabled = true };
+    /// <summary>How far from the camera the sun casts shadows (Godot's default is 100 m with every caster in range; the viewer uses 250). Past it the ground is lit but shadowless.</summary>
+    public const float ShadowMaxMetres = 150f;
+
+    readonly DirectionalLight3D _sun = new() { ShadowEnabled = true, DirectionalShadowMaxDistance = ShadowMaxMetres };
     readonly DirectionalLight3D _moon = new() { ShadowEnabled = false };
     readonly WorldEnvironment _worldEnv = new();
     readonly Godot.Environment _env = new();
@@ -116,12 +124,14 @@ public partial class DayNightCycle : Node3D
         AddChild(_moon);
         _sky.Shader = GD.Load<Shader>(SkyShaderPath);
         _env.BackgroundMode = Godot.Environment.BGMode.Sky;
-        _env.Sky = new Sky { SkyMaterial = _sky };
+        // the sky's reflection map: 32 px a face, a part of it each frame. Ambient light is a plain colour, so only reflections read it; at the engine's
+        // 256 px, redrawn whole every frame because the sky shader moves, it cost a tenth of the GPU frame (docs/perf-investigation/baseline-gpu.md)
+        _env.Sky = new Sky { SkyMaterial = _sky, RadianceSize = Sky.RadianceSizeEnum.Size32, ProcessMode = Sky.ProcessModeEnum.Incremental };
         _env.AmbientLightSource = Godot.Environment.AmbientSource.Color;
         _env.FogEnabled = true;
         _env.FogSkyAffect = 0f; // at 1 (Godot's default) the fog paints over the whole sky: no sun, moon or stars. The sky's horizon is the fog colour already
         // a small tight halo: only the first mips (levels 1-3), additive, nothing below the threshold
-        _env.GlowEnabled = true;
+        _env.GlowEnabled = RenderingServer.GetCurrentRenderingMethod() != "mobile"; // the Performance renderer (#446) goes without bloom: a dozen screen passes every frame, 13 % of the GPU frame
         _env.GlowBlendMode = Godot.Environment.GlowBlendModeEnum.Additive;
         _env.GlowIntensity = 0.6f;
         _env.GlowStrength = 1f;
@@ -157,6 +167,7 @@ public partial class DayNightCycle : Node3D
         Snow = Drycastle.ShooterCore.Fsm.Ramp.MoveToward(Snow, _snowOn ? 1f : 0f, (float)delta / Mathf.Max(SnowFadeSeconds, 0.1f));
         SnowCoverT.Set(Snow); // the ground goes white with the sky, over the same fade (#514)
         if (_flashAge < StormSky.FlashSeconds) _flashAge += (float)delta;
+        if (FreezeHour is { } frozen) { Apply(frozen); return; }
         if (_serverClock == null) _elapsed += delta;
         else
         {
@@ -168,19 +179,26 @@ public partial class DayNightCycle : Node3D
         Apply(clock.HourAt(_elapsed));
     }
 
+    (double, float, float, float, float, float, float, float, float, float, float)? _appliedKey;
+
     void Apply(double hour)
     {
-        var l = SnowSky.Apply(StormSky.Apply(DayCurve.Sample(hour, MinAmbient, MoonPeak, NightExposure), Storm, StormSky.FlashAt(_flashAge) * _flashStrength), Snow);
+        // The clock runs 1 game hour a minute: a tenth of a real second (0.0017 h, 0.025 deg of sun) is below what shows, so the ~30 properties
+        // and sky parameters are written when the quantised hour, the storm, the snow, a lightning flash or a setting changes, and every frame only while shooting stars fly.
+        var brightness = GameSettings.Current.Brightness;
+        var flash = StormSky.FlashAt(_flashAge) * _flashStrength;
+        var key = (Math.Round(hour * 600), Gloom, Indoor, IndoorExtra, MinAmbient, MoonPeak, NightExposure, brightness, Storm, Snow, flash);
+        if (_appliedKey == key && Meteors.NightGate(NightFactor) <= 0f) return;
+        _appliedKey = key;
+        var l = SnowSky.Apply(StormSky.Apply(DayCurve.Sample(hour, MinAmbient, MoonPeak, NightExposure), Storm, flash), Snow);
         Lighting = l;
         NightFactor = l.NightFactor;
-
-        var brightness = GameSettings.Current.Brightness;
 
         _sun.RotationDegrees = new Vector3(-l.SunElevationDeg, SunAzimuthDeg, 0);
         _sun.LightColor = Col(l.SunColour);
         var gloom = Mathf.Lerp(1f, GloomFloor, Mathf.Clamp(Gloom, 0f, 1f));
         _sun.LightEnergy = l.SunEnergy * gloom;
-        _sun.ShadowEnabled = l.SunEnergy > 0.01f; // shadows fade with the sun and are gone at night
+        _sun.ShadowEnabled = !ForceNoShadow && l.SunEnergy > 0.01f; // shadows fade with the sun and are gone at night
         // Grazing light (dawn/dusk) stretches each shadow texel over a long strip of ground: self-shadow stripes (acne).
         // Bias grows as the sun drops; at 30 deg and up it is Godot's default.
         var low = 1f - Mathf.Clamp(l.SunElevationDeg / 30f, 0f, 1f);

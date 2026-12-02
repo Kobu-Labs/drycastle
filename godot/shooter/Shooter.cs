@@ -25,6 +25,7 @@ using Drycastle.ShooterCore.Progression;
 using Drycastle.ShooterCore.Scenery;
 using Drycastle.ShooterCore.Vehicles;
 using Drycastle.ShooterCore.Wildlife;
+using Drycastle.Shooter.Effects;
 using WaterSurfaces = Drycastle.MapLoader.Waters.WaterSurfaces;
 
 namespace Drycastle.Shooter;
@@ -130,6 +131,9 @@ public partial class Shooter : Node3D
         _smokeMove = cfg.Flag("smoke-move");
         _cfg = cfg;
         DevUi.Enabled = OS.IsDebugBuild() || cfg.Flag("dev-ui");
+        var menus = role == "client" && !_smoke && !_smokeMove && !cfg.Flag("move-parity") && !cfg.Flag("offline") && !cfg.Flag("headless-bot") && DisplayServer.GetName() != "headless";
+        // Auto renderer (#446) before anything loads: a normal start may restart once into it; perf and shot runs pick their own, so they only log it
+        if (GameSettings.ResolveAutoRenderer(GetTree(), menus && !OS.GetCmdlineUserArgs().Any(a => a.StartsWith("--perf-") || a.EndsWith("-shots")))) return;
         GameSettings.Apply(GameSettings.Current, false);
         if (cfg.Str("model-shots") != "") { _ = ModelShots.Run(this, cfg.Str("model-shots")); return; }
         if (cfg.Str("hud-shots") != "") { _ = HudShots.Run(this, cfg.Str("hud-shots")); return; }
@@ -147,7 +151,7 @@ public partial class Shooter : Node3D
                 return;
             }
         }
-        if (role == "client" && !_smoke && !_smokeMove && !cfg.Flag("move-parity") && !cfg.Flag("offline") && !cfg.Flag("headless-bot") && DisplayServer.GetName() != "headless")
+        if (menus)
         {
             GameSettings.RestoreWindowSize();
             EnterPhase(AppPhase.Menu);
@@ -161,6 +165,7 @@ public partial class Shooter : Node3D
             var data = _data = LoadData();
             GD.Print($"data: {data.Weapons.Weapons.Count} weapons, score goal {data.Match.ScoreGoal}, {data.Vehicles.Vehicles.Count} vehicle types");
             LoadMap(cfg);
+            CompactAfterLoad();
             if (role == "server" && cfg.Flag("nav-spike")) { BuildNavSpike(cfg); return; }
             if (role == "server" && cfg.Flag("perf-micro")) { BuildPerfMicro(cfg); return; } // perf investigation: micro-benchmarks on the real map, then quit
             if (role == "server" && !_smoke)
@@ -373,6 +378,7 @@ public partial class Shooter : Node3D
             t0 = global::Drycastle.MapLoader.Core.LoadTimers.Lap("map.total_wall", t0);
             await WarmInSlices(); // the models and shaders a match loads on first use (T2-18), still behind the menu
             global::Drycastle.MapLoader.Core.LoadTimers.Lap("warm.total_wall", t0);
+            CompactAfterLoad();
             GD.Print($"SHOOTER_MAP_READY ms={Time.GetTicksMsec()}"); // the menu time after which a join waits only for the connection
         }
         catch (Exception e)
@@ -432,6 +438,10 @@ public partial class Shooter : Node3D
             global::Drycastle.MapLoader.Core.LoadTimers.Lap("frames.warm", tw);
             slice = Time.GetTicksMsec();
         }
+        // the pooled effects drawn once in a hidden viewport, so their pipelines compile now and not on the first shot and blast (#457)
+        var fx = EffectWarm.Begin(this);
+        for (var i = 0; fx != null && i < EffectWarm.Frames; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        EffectWarm.Finish(fx);
     }
 
     async Task BeginGame(string host, int port, string name)
@@ -459,7 +469,7 @@ public partial class Shooter : Node3D
             var killY = _map.SpawnPoints.Count > 0 ? _map.SpawnPoints.Min(p => p.Position.Y) - 100f : -1000f;
             var client = _client = new NetClient
             {
-                World = this, Host = host, Port = port, PlayerName = name, Token = GameSettings.PlayerToken(_cfg.Str("profile")), Report = { PerfPlay = _cfg.Flag("perf-play"), PerfSeconds = PerfSecondsOf(_cfg), PerfRes = _cfg.Str("perf-res", "1920x1080") }, Sandbox = { Requested = SandboxAsked(_cfg) }, KillY = killY, Water = _water, Weapons = _data.Weapons, BlipConfig = _data.Match, PerkData = _data.Perks, CamoData = _data.Camo, Killstreaks = _data.Killstreaks, GlassData = _data.Glass, AnimalData = _data.Animals, CompanionData = _data.Companions, AnimalShapes = _data.Shapes, WildlifeData = _data.Wildlife, ThievesData = _data.Thieves, ItemData = _data.Items, BigfootData = _data.Bigfoot, HolyMassData = _data.HolyMass, DemonData = _data.Demon, WeatherData = _data.Environment.Weather, Map = _map, Vehicles = _data.Vehicles, Scud = _data.Scud, SoccerKits = _data.Soccer.Kits, SoccerMatchSeconds = _data.Soccer.Match.MatchSeconds, Plantation = _data.Plantation, FxDemo = _cfg.Str("fx-demo"), PoseDemo = _cfg.Flag("pose-demo"), Sim = NetSim.Parse(_cfg.Str("net-sim")),
+                World = this, Host = host, Port = port, PlayerName = name, Token = GameSettings.PlayerToken(_cfg.Str("profile")), Report = { PerfPlay = _cfg.Flag("perf-play"), PerfSeconds = PerfSecondsOf(_cfg), PerfRes = _cfg.Str("perf-res", "1920x1080"), PerfCensus = _cfg.Flag("perf-census") }, Sandbox = { Requested = SandboxAsked(_cfg) }, KillY = killY, Water = _water, Weapons = _data.Weapons, BlipConfig = _data.Match, PerkData = _data.Perks, CamoData = _data.Camo, Killstreaks = _data.Killstreaks, GlassData = _data.Glass, AnimalData = _data.Animals, CompanionData = _data.Companions, AnimalShapes = _data.Shapes, WildlifeData = _data.Wildlife, ThievesData = _data.Thieves, ItemData = _data.Items, BigfootData = _data.Bigfoot, HolyMassData = _data.HolyMass, DemonData = _data.Demon, WeatherData = _data.Environment.Weather, Map = _map, Vehicles = _data.Vehicles, Scud = _data.Scud, SoccerKits = _data.Soccer.Kits, SoccerMatchSeconds = _data.Soccer.Match.MatchSeconds, Plantation = _data.Plantation, FxDemo = _cfg.Str("fx-demo"), PoseDemo = _cfg.Flag("pose-demo"), Sim = NetSim.Parse(_cfg.Str("net-sim")),
                 OnWelcomed = () => done.TrySetResult(JoinResult.Welcomed),
             };
             client.OnFailed = (why, joined) =>
@@ -539,6 +549,29 @@ public partial class Shooter : Node3D
 
     void LoadMap(Config cfg) { foreach (var _ in LoadMapSteps(cfg)) { } }
 
+    /// <summary>
+    /// After the map load, still behind the loading screen: most of the managed heap is then dead load garbage (parsed JSON, chunk arrays,
+    /// about 0.9 of 1.35 GB), so one blocking compacting collection gives it back now instead of a gen-2 pause in the match.
+    /// </summary>
+    static void CompactAfterLoad()
+    {
+        var t = System.Diagnostics.Stopwatch.StartNew();
+        var (rss0, managed0, heap0) = (RssBytes(), GC.GetTotalMemory(false), GC.GetGCMemoryInfo().HeapSizeBytes);
+        System.Runtime.GCSettings.LargeObjectHeapCompactionMode = System.Runtime.GCLargeObjectHeapCompactionMode.CompactOnce;
+        GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: true);
+        GC.WaitForPendingFinalizers(); // the finalizers release the Godot objects their wrappers held
+        GC.Collect();
+        static string Gb(long b) => b < 0 ? "?" : (b / 1e9).ToString("F2", System.Globalization.CultureInfo.InvariantCulture);
+        GD.Print($"map load memory: rss {Gb(rss0)} -> {Gb(RssBytes())} GB, managed {Gb(managed0)} -> {Gb(GC.GetTotalMemory(false))} GB, heap {Gb(heap0)} -> {Gb(GC.GetGCMemoryInfo().HeapSizeBytes)} GB, gc {t.ElapsedMilliseconds} ms");
+    }
+
+    /// <summary>The resident set of this process from /proc/self/statm (Linux); -1 elsewhere or when it cannot be read.</summary>
+    static long RssBytes()
+    {
+        try { return File.Exists("/proc/self/statm") ? long.Parse(File.ReadAllText("/proc/self/statm").Split(' ')[1]) * System.Environment.SystemPageSize : -1; }
+        catch (Exception) { return -1; }
+    }
+
     /// <summary>Worker threads that read the map ahead (half the cores, 2 to 8): the rest keep the menu and the main thread going.</summary>
     static int PrefetchThreads => int.TryParse(System.Environment.GetEnvironmentVariable("DRYCASTLE_PREFETCH_THREADS"), out var n) && n > 0 ? n : Math.Clamp(System.Environment.ProcessorCount / 2, 2, 8);
 
@@ -549,6 +582,11 @@ public partial class Shooter : Node3D
         if (!Directory.Exists(dir)) throw new InvalidOperationException($"map folder not found: {dir} (pass --map DIR or set DRYCASTLE_MAP)");
         AddChild(_map.Root);
         _map.CollisionOnly = cfg.Str("role", "client") == "server"; // the server never draws the map
+        Drycastle.MapLoader.MapLoader.PerfLambert = cfg.Flag("perf-lambert"); // measurement: Lambert diffuse, no specular on the flat map material and the tree-cut shaders
+        if (cfg.Str("perf-tree-range") is { Length: > 0 } treeRange) System.Environment.SetEnvironmentVariable("DRYCASTLE_PACK_NEAR_M", treeRange); // measurement: pack tree near_m, read where pack_trees.json is loaded (MapLoader.PackTrees.cs)
+        Drycastle.Shooter.Net.Client.Fauna.AnimalsClient.PerfAnimalsFar = cfg.Flag("perf-animals-far"); // measurement: animals beyond the draw distance are drawn and animated as before
+        _map.MergeChunkMeshes = !_map.CollisionOnly && DisplayServer.GetName() != "headless" && !cfg.Flag("perf-nomerge"); // a drawing client draws a chunk as a few meshes per material (#441); the viewer keeps one node per piece
+        _map.UseDrawRanges = !_map.CollisionOnly && DisplayServer.GetName() != "headless" && !cfg.Flag("perf-noranges"); // small objects and detail patches fade out with distance (DrawRangeRules); the viewer draws everything
         if (File.Exists(Path.Combine(dir, "garage.json"))) // the village: what the map has on the mechanic garage's ground (#320): two baked trees (not solid) and two spawn candidates (not used: nobody spawns in a sealed shed)
         {
             _map.TreeFilter = (x, y) => MechanicGarageSite.Covers(x, -y, 0.5f);
@@ -629,6 +667,7 @@ public partial class Shooter : Node3D
         if (!_map.CollisionOnly) AddChild(new Rozhlas { Speakers = _map.MegaphoneSpeakers() }); // the megaphone poles
         if (!_map.CollisionOnly) AddChild(new RozhlasFeedPlayer { Speakers = _map.MegaphoneSpeakers() }); // the live feed (a hijacker's voice) from the same poles
         global::Drycastle.MapLoader.Core.LoadTimers.Lap("post.lamps_signs_rozhlas", tPost);
+        _map.DropLoadOnlyJson(); // trees.json and water.json text: read by the load only (the shooter parses its own water.json above)
         GD.Print($"map {_map.MapVersion}: chunks={s.ChunksLoaded} colliders={s.CollidersBuilt} spawns={_map.SpawnPoints.Count} lamps={_map.Lamps.Count} pole_lamps={poleLamps.Count} load={s.LoadSeconds:F2}s");
     }
 
@@ -788,7 +827,7 @@ public partial class Shooter : Node3D
         {
             World = this, Host = host, Port = port, PlayerName = cfg.Str("name", "player"), Bot = bot, KillY = killY, Sandbox = { Requested = SandboxAsked(cfg) },
             BotSeconds = double.TryParse(cfg.Str("bot-seconds", "6"), out var bs) ? bs : 6, BotChat = cfg.Str("bot-chat"),
-            Sim = NetSim.Parse(cfg.Str("net-sim")), LossBot = cfg.Str("loss-bot"), LossOut = cfg.Str("loss-out"), PerfStreaks = cfg.Str("perf-streaks"), PerfOut = cfg.Str("perf-out"), Report = { PerfPlay = cfg.Flag("perf-play"), PerfSeconds = PerfSecondsOf(cfg), PerfRes = cfg.Str("perf-res", "1920x1080") }, PerfStreakPeriod = double.TryParse(cfg.Str("perf-streak-period", "2"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var psp) ? psp : 2, PerfVehicles = cfg.Str("perf-vehicles"),
+            Sim = NetSim.Parse(cfg.Str("net-sim")), LossBot = cfg.Str("loss-bot"), LossOut = cfg.Str("loss-out"), PerfStreaks = cfg.Str("perf-streaks"), PerfOut = cfg.Str("perf-out"), Report = { PerfPlay = cfg.Flag("perf-play"), PerfSeconds = PerfSecondsOf(cfg), PerfRes = cfg.Str("perf-res", "1920x1080"), PerfCensus = cfg.Flag("perf-census") }, PerfStreakPeriod = double.TryParse(cfg.Str("perf-streak-period", "2"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var psp) ? psp : 2, PerfVehicles = cfg.Str("perf-vehicles"),
             LossMeasure = double.TryParse(cfg.Str("loss-measure", "30"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var lm) ? lm : 30,
             FxDemo = cfg.Str("fx-demo"), MatchBot = cfg.Str("match-bot"), CarBot = cfg.Str("car-bot"), CarLoop = cfg.Flag("car-loop"), CarLoopSeconds = double.TryParse(cfg.Str("car-loop-seconds", "120"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var cls) ? cls : 120, RpgBot = cfg.Str("rpg-bot"), BlastBot = cfg.Str("blast-bot"), WeaponsBot = cfg.Str("rpg-bot") != "" ? cfg.Str("rpg-bot") : cfg.Str("blast-bot") != "" ? cfg.Str("blast-bot") : cfg.Str("weapons-bot"), Weapons = _data.Weapons, PerkData = _data.Perks, CamoData = _data.Camo, Vehicles = _data.Vehicles, Scud = _data.Scud, SoccerKits = _data.Soccer.Kits, SoccerMatchSeconds = _data.Soccer.Match.MatchSeconds, Killstreaks = _data.Killstreaks, GlassData = _data.Glass, AnimalData = _data.Animals, CompanionData = _data.Companions, AnimalShapes = _data.Shapes, WildlifeData = _data.Wildlife, ItemData = _data.Items, BigfootData = _data.Bigfoot, HolyMassData = _data.HolyMass, DemonData = _data.Demon, Map = _map,
         });

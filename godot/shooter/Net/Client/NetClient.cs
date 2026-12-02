@@ -341,6 +341,7 @@ public partial class NetClient : Node
             if (owner == Ctx.MyId) foreach (var self in OwnFigures()) self.SetCamo(look, CamoData);
         });
         _ownFigure = new OwnFigure(Ctx, DressSelf);
+        Ctx.Remotes.BodyModel = id => CharacterView.ModelFor(Camo.LookOf(id), Camo.Data); // built on the look's body: no second build when dressed
         Ctx.Remotes.Dressing += Camo.Dress;
         Ctx.Remotes.Dressing += Items.DressPlayer;
         _hunts = new HuntsClient(Ctx, Sandbox, ItemData, CompanionData, AnimalData, AnimalShapes);
@@ -506,8 +507,8 @@ public partial class NetClient : Node
         var tp = System.Diagnostics.Stopwatch.GetTimestamp(); // LoadFrameProbe: the parts of the first frames in the match
         _sliceEnd = tp + CatchUpSliceMs * System.Diagnostics.Stopwatch.Frequency / 1000;
         DrainInbox(all: false);
-        _server.Poll(() => new HelloMsg(Wire.ProtocolVersion, PlayerName, Token, Sandbox.Requested ? HelloFlags.Sandbox : (byte)0, Map?.BuildHash ?? 0),
-            () => { DrainInbox(all: true); OnServerGone(); }, Receive); // a refusal's reason is in the inbox before the disconnect
+        _server.Poll(_pollHello ??= () => new HelloMsg(Wire.ProtocolVersion, PlayerName, Token, Sandbox.Requested ? HelloFlags.Sandbox : (byte)0, Map?.BuildHash ?? 0),
+            _pollGone ??= () => { DrainInbox(all: true); OnServerGone(); }, _pollReceive ??= Receive); // a refusal's reason is in the inbox before the disconnect
         tp = Dev.LoadFrameProbe.Part("client: packets", tp);
         t = ClientProf.Lap(ClientProf.S.Net, t);
         if (_link.Is(LinkPhase.Connecting))
@@ -520,7 +521,7 @@ public partial class NetClient : Node
         RenderPlayersAndProps(delta);
         tp = Dev.LoadFrameProbe.Part("client: players, props", tp);
         t = ClientProf.Lap(ClientProf.S.Players, t);
-        RenderCreatures(delta);
+        t = RenderCreatures(delta, t);
         tp = Dev.LoadFrameProbe.Part("client: creatures", tp);
         t = ClientProf.Lap(ClientProf.S.Creatures, t);
         _death.Update(delta);
@@ -557,18 +558,27 @@ public partial class NetClient : Node
         _turrets.Render();
     }
 
-    void RenderCreatures(double delta)
+    /// <summary>The creatures, each kind in its own perf scope (the Creatures scope keeps the rest: companions, the Bigfoot, the demon); returns the next lap's start.</summary>
+    long RenderCreatures(double delta, long t)
     {
         _animals.Render();
+        t = ClientProf.Lap(ClientProf.S.CreaturesAnimals, t);
         Companions.Render();
         Companions.TickMarks();
+        t = ClientProf.Lap(ClientProf.S.Creatures, t);
         _flocks.Render(delta);
+        t = ClientProf.Lap(ClientProf.S.CreaturesFlocks, t);
         _bigfoot.Render(delta);
         _bigfootFx.Render();
+        t = ClientProf.Lap(ClientProf.S.Creatures, t);
         _citizens.Render();
+        t = ClientProf.Lap(ClientProf.S.CreaturesCitizens, t);
         _soccer.Render();
+        t = ClientProf.Lap(ClientProf.S.Creatures, t);
         _thieves.Render(delta);
+        t = ClientProf.Lap(ClientProf.S.CreaturesGang, t);
         _demon.Render();
+        return t;
     }
 
     void RenderVehicles(double delta)
@@ -616,6 +626,11 @@ public partial class NetClient : Node
     {
         if (!LinkEnded) Fail(_rejectReason ?? "server disconnected");
     }
+
+    // the Poll callbacks, made once: a lambda over this and a method group are a new delegate at every call (three a frame)
+    Func<HelloMsg>? _pollHello;
+    Action? _pollGone;
+    Action<byte[]>? _pollReceive;
 
     bool OverSlice => _catchingUp && System.Diagnostics.Stopwatch.GetTimestamp() > _sliceEnd;
 
@@ -724,8 +739,22 @@ public partial class NetClient : Node
         _status.Forget(l.PlayerId);
     }
 
-    /// <summary>One reliable event, to every feature that listens, in this order (some ignore the kinds that are not theirs).</summary>
+    /// <summary>One reliable event, to every feature that listens; the busiest kinds have one handler each (no other feature's OnEvent names them) and go straight there.</summary>
     void DispatchEvent(EventKind kind, byte[] payload)
+    {
+        switch (kind)
+        {
+            case EventKind.Shot or EventKind.PelletFan or EventKind.Launch or EventKind.Explosion: _effects.OnEvent(kind, payload); break;
+            case EventKind.WorldSpawn or EventKind.WorldDespawn: WorldEntities.OnEvent(kind, payload); break;
+            default: DispatchToFeatures(kind, payload); break;
+        }
+        _perf.OnEvent(kind, payload);
+        _bot?.OnEvent(kind, payload);
+        EventReceived?.Invoke(kind, payload);
+    }
+
+    /// <summary>Every feature that may care about <paramref name="kind"/>, in this order (each one's own switch picks its kinds).</summary>
+    void DispatchToFeatures(EventKind kind, byte[] payload)
     {
         if (kind == EventKind.TargetRoster) _targets.OnRoster(payload); // target dummies' names (#148)
         Sandbox.OnEvent(kind, payload); // sandbox answer (#156)
@@ -758,9 +787,6 @@ public partial class NetClient : Node
         _uav.OnEvent(kind, payload);
         Camo.OnEvent(kind, payload);
         WorldEntities.OnEvent(kind, payload);
-        _perf.OnEvent(kind, payload);
-        _bot?.OnEvent(kind, payload);
-        EventReceived?.Invoke(kind, payload);
     }
 
     /// <summary>Raised for every reliable event envelope (shot, hit, kill, ... handled by later issues).</summary>

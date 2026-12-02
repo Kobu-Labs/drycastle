@@ -202,6 +202,12 @@ public sealed class ClientMatchState
         foreach (var r in Rows) if (r.Id == id) return r.Team;
         return Teams.None;
     }
+    /// <summary>True when the last scoreboard lists the player (a loop, no closure: asked per shot).</summary>
+    public bool Knows(ushort id)
+    {
+        foreach (var r in Rows) if (r.Id == id) return true;
+        return false;
+    }
     /// <summary>The squads that have a member, as the last scoreboard listed them (#379).</summary>
     public IReadOnlyList<SquadName> Squads { get; private set; } = Array.Empty<SquadName>();
     /// <summary>Squad of a player on the scoreboard, 0 for none or an unknown id.</summary>
@@ -310,7 +316,12 @@ public sealed class ClientMatchState
     /// <summary>Target dummies are not on the scoreboard; their names come from the roster (#148).</summary>
     public void NameTarget(ushort id, string name) => _targetNames[id] = name;
 
-    public string NameOf(ushort id) => Rows.FirstOrDefault(r => r.Id == id).Name ?? (_targetNames.TryGetValue(id, out var t) ? t : $"#{id}");
+    public string NameOf(ushort id)
+    {
+        string? name = null; // a loop, not FirstOrDefault: a closure, a delegate and an enumerator per call (the minimap names every squad mate each frame)
+        for (var i = 0; i < Rows.Count; i++) if (Rows[i].Id == id) { name = Rows[i].Name; break; }
+        return name ?? (_targetNames.TryGetValue(id, out var t) ? t : $"#{id}");
+    }
 
     public string ScoreboardText(double now)
     {

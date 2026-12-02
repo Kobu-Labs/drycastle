@@ -19,6 +19,8 @@ public sealed class ReportClient
     public bool PerfPlay;
     public double PerfSeconds = 300;
     public string PerfRes = "1920x1080";
+    /// <summary>--perf-census: the node census ("client: perf census") every period, not only after the first.</summary>
+    public bool PerfCensus;
 
     readonly ClientContext _ctx;
     readonly ENetConnection _conn;
@@ -39,6 +41,10 @@ public sealed class ReportClient
 
     readonly FrameTimes _rpFrames = new();
     readonly float[] _rpValues = new float[ClientReport.Fields.Length], _rpScopes = new float[ClientProf.ScopeCount];
+    readonly float[] _rpAllocs = new float[ClientProf.ScopeCount], _rpFrameParts = new float[ClientProf.FramePartCount];
+    // the root viewport's draws, then primitives, then objects (DrawCallsInFrame is 2, ObjectsInFrame 0), each visible, shadow, canvas: summed over the samples
+    readonly double[] _rpPass = new double[9];
+    bool _rpCensused;
     double _rpStart = -1, _rpProcess, _rpPhysics, _rpCpu, _rpGpu, _rpDraws, _rpPrims, _rpObjects, _rpGapMax, _rpLastArr, _rpPauseMs;
     int _rpSamples, _rpFrame, _rpSnaps, _rpTickSkips, _rpRecon0, _rpGen0, _rpGen1, _rpGen2;
     uint _rpLastTick;
@@ -81,6 +87,8 @@ public sealed class ReportClient
             if (DisplayServer.GetName() == "headless") { _rpStart = double.MaxValue; return; }
             _rpViewport = _ctx.Root.GetViewport().GetViewportRid();
             RenderingServer.ViewportSetMeasureRenderTime(_rpViewport, true);
+            _ctx.Root.CallDeferred(Node.MethodName.AddChild, new FrameMark()); // the frame parts ("client: perf frame")
+            _ctx.Root.CallDeferred(Node.MethodName.AddChild, new FrameMark { Last = true });
             if (PerfPlay)
             {
                 DisplayServer.WindowSetVsyncMode(DisplayServer.VSyncMode.Disabled); Engine.MaxFps = 0;
@@ -107,6 +115,8 @@ public sealed class ReportClient
             _rpObjects += Performance.GetMonitor(Performance.Monitor.RenderTotalObjectsInFrame);
             _rpCpu += RenderingServer.ViewportGetMeasuredRenderTimeCpu(_rpViewport);
             _rpGpu += RenderingServer.ViewportGetMeasuredRenderTimeGpu(_rpViewport);
+            for (var i = 0; i < 9; i++)
+                _rpPass[i] += RenderingServer.ViewportGetRenderInfo(_rpViewport, (RenderingServer.ViewportRenderInfoType)(i % 3), (RenderingServer.ViewportRenderInfo)(2 - i / 3));
         }
         if (PerfPlay && _elapsed() >= PerfSeconds) { GD.Print("PERF_PLAY_DONE"); PerfPlay = false; _ctx.Root.GetTree().Quit(0); return; }
         if (now - _rpStart < ClientReport.PeriodSeconds) return;
@@ -119,12 +129,13 @@ public sealed class ReportClient
         _rpStart = now;
         _rpFrames.Reset();
         _rpSamples = 0; _rpProcess = _rpPhysics = _rpCpu = _rpGpu = _rpDraws = _rpPrims = _rpObjects = 0;
+        Array.Clear(_rpPass);
         _rpGapMax = 0; _rpSnaps = _rpTickSkips = 0; _rpErrMax = 0; _rpRecon0 = _ctx.Reconciles;
         _rpAlloc = GC.GetTotalAllocatedBytes();
         _rpGen0 = GC.CollectionCount(0); _rpGen1 = GC.CollectionCount(1); _rpGen2 = GC.CollectionCount(2);
         _rpPauseMs = GC.GetTotalPauseDuration().TotalMilliseconds;
         _conn.PopStatistic(ENetConnection.HostStatistic.ReceivedData); _conn.PopStatistic(ENetConnection.HostStatistic.SentData);
-        ClientProf.Take(1, _rpScopes);
+        ClientProf.Take(1, _rpScopes); ClientProf.TakeAlloc(1, _rpAllocs); ClientProf.TakeFrame(1, _rpFrameParts);
         Array.Clear(_rpEvTicks); Array.Clear(_rpEvCount);
     }
 
@@ -157,11 +168,54 @@ public sealed class ReportClient
         Set("remotes", _ctx.Remotes.Count); Set("world_entities", _ctx.WorldEntities.Entities.Count);
         var size = _ctx.Root.GetViewport().GetVisibleRect().Size; // what is drawn (the window's size unless the picture is scaled)
         Set("res_w", size.X); Set("res_h", size.Y); Set("driving", _ctx.Driving ? 1 : 0);
-        ClientProf.Take(secs, _rpScopes);
+        Set("draws_visible", _rpPass[0] / n); Set("draws_shadow", _rpPass[1] / n); Set("draws_canvas", _rpPass[2] / n);
+        Set("prims_k_visible", _rpPass[3] / n / 1000); Set("prims_k_shadow", _rpPass[4] / n / 1000); Set("prims_k_canvas", _rpPass[5] / n / 1000);
+        Set("objects_visible", _rpPass[6] / n); Set("objects_shadow", _rpPass[7] / n); Set("objects_canvas", _rpPass[8] / n);
+        ClientProf.Take(secs, _rpScopes); ClientProf.TakeAlloc(secs, _rpAllocs); ClientProf.TakeFrame(secs, _rpFrameParts);
         GD.Print("client: perf " + ClientReport.Line(v));
         GD.Print("client: perf scopes ms_per_s " + ClientReport.ScopeLine(_rpScopes));
+        GD.Print("client: perf frame ms_per_s " + ClientReport.FrameLine(_rpFrameParts));
+        GD.Print("client: perf alloc kb_per_s " + ClientReport.ScopeLine(_rpAllocs));
+        GD.Print("client: perf gc " + GcLine());
+        if (!_rpCensused || PerfCensus) { _rpCensused = true; GD.Print("client: perf census " + Census()); }
         GD.Print("client: perf events ms_per_s|per_s " + EventsLine(secs));
         _ctx.Send(EventKind.ClientReport, ClientReport.Encode(v, _rpScopes, RenderingServer.GetVideoAdapterName(), OS.GetName()));
+    }
+
+    /// <summary>The last collection: its generation, pause, what it promoted, the heap after it; and the collector's share of the run's time.</summary>
+    static string GcLine()
+    {
+        var g = GC.GetGCMemoryInfo();
+        var pause = 0.0;
+        foreach (var p in g.PauseDurations) pause += p.TotalMilliseconds;
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        return string.Create(inv, $"last_gen={g.Generation} last_index={g.Index} last_pause_ms={pause:0.###} last_promoted_kb={g.PromotedBytes / 1024} last_heap_kb={g.HeapSizeBytes / 1024} last_fragmented_kb={g.FragmentedBytes / 1024} last_concurrent={(g.Concurrent ? 1 : 0)} last_compacted={(g.Compacted ? 1 : 0)} pause_pct={g.PauseTimePercentage:0.###}");
+    }
+
+    /// <summary>Every node of the tree by engine class (the 30 commonest), and the ones processing by script type (else engine class): process, physics, internal.</summary>
+    string Census()
+    {
+        var classes = new Dictionary<string, int>();
+        var process = new Dictionary<string, int>();
+        var physics = new Dictionary<string, int>();
+        var internals = new Dictionary<string, int>();
+        static void Add(Dictionary<string, int> d, string k) => d[k] = d.GetValueOrDefault(k) + 1;
+        var stack = new Stack<Node>();
+        stack.Push(_ctx.Root.GetTree().Root);
+        var count = 0;
+        while (stack.Count > 0)
+        {
+            var node = stack.Pop();
+            count++;
+            var cls = node.GetClass();
+            Add(classes, cls);
+            if (node.IsProcessing()) Add(process, node.GetType().Name);
+            if (node.IsPhysicsProcessing()) Add(physics, node.GetType().Name);
+            if (node.IsProcessingInternal() || node.IsPhysicsProcessingInternal()) Add(internals, cls);
+            for (var i = node.GetChildCount(true) - 1; i >= 0; i--) stack.Push(node.GetChild(i, true));
+        }
+        static string Top(Dictionary<string, int> d, int max) => string.Join(" ", d.OrderByDescending(kv => kv.Value).Take(max).Select(kv => $"{kv.Key}={kv.Value}"));
+        return $"nodes={count} | classes {Top(classes, 30)} | process {Top(process, 40)} | physics {Top(physics, 40)} | internal {Top(internals, 30)}";
     }
 
     /// <summary>The scripted player of <c>--perf-play</c>: sprints, turns a quarter every 1.5 s, jumps now and then, fires for half a second every two.</summary>

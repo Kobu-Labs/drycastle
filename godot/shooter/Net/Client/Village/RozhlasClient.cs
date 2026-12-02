@@ -58,11 +58,13 @@ public sealed class RozhlasClient
         _mic?.Close();
     }
 
+    static readonly StringName TalkAction = "rozhlas_talk"; // StringName once: read every frame, a string would be converted each call
+
     /// <summary>Once a frame: opens the mic while this player holds the set, shuts it otherwise, sends the voice while they talk, and tells the HUD.</summary>
     public void MicFrame()
     {
         var holder = HoldsSet;
-        _talking = RozhlasMicRules.Transmitting(holder, Input.IsActionPressed("rozhlas_talk"), _ctx.Dead, _ctx.InVehicle(), Input.MouseMode == Input.MouseModeEnum.Captured);
+        _talking = RozhlasMicRules.Transmitting(holder, Input.IsActionPressed(TalkAction), _ctx.Dead, _ctx.InVehicle(), Input.MouseMode == Input.MouseModeEnum.Captured);
         if (!_ctx.Bot && Sfx.Enabled)
         {
             if (_mic == null && holder) { _mic = new RozhlasMicInput(_sendMic); _ctx.Root.AddChild(_mic); }

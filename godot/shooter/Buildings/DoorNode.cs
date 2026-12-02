@@ -93,6 +93,15 @@ public abstract partial class DoorNode : Node3D
         IsOpen = open;
         _body.CollisionLayer = open || IsBlown ? 0 : CollisionLayers.World;
         if (!animate) { Angle = open ? 1 : 0; Pose(); }
+        else if (_draw) SetProcess(true); // the swing runs in _Process; it turns itself off when the leaves are there
+    }
+
+    /// <summary>Whether this door's _Process may sleep while the leaves stand still (about 230 house doors would each run an empty one a frame); a door with work of its own every frame says no.</summary>
+    protected virtual bool SleepsIdle => true;
+
+    public override void _Ready()
+    {
+        if (SleepsIdle && Angle == (IsOpen ? 1f : 0f)) SetProcess(false);
     }
 
     /// <summary>Blown out (the leaves hidden, the box off) or hung again, shut.</summary>
@@ -113,6 +122,7 @@ public abstract partial class DoorNode : Node3D
             Angle = Mathf.MoveToward(Angle, target, (float)delta / _style.SwingSeconds);
             Pose();
         }
+        else if (SleepsIdle) SetProcess(false);
     }
 
     /// <summary>Swung inward: the right leaf turns towards +Z (inside), the left one the other way; outward (<see cref="DoorStyle.SwingsOut"/>) the other way round. Eased so it starts and ends gently.</summary>

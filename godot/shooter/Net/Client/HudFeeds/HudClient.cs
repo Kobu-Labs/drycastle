@@ -47,12 +47,15 @@ internal sealed class HudClient
         return _ctx.Me is { } me ? HitMath.ShotSpread(own, w, me.State, _weapon.AimHeld) : own;
     }
 
+    readonly List<(int, int, bool)> _ammoAll = new();
+
     /// <summary>Ammo of the hotbar: the selected hotbar cell, and every hotbar weapon's magazine in hotbar order.</summary>
     public void Ammo()
     {
         if (_ctx.Hud == null || _ctx.Ammo is not { } a || _ctx.Weapons == null || a.Slot < 1 || a.Slot > _ctx.Weapons.Weapons.Count) return;
         var w = _ctx.Weapons.Weapons[a.Slot - 1];
-        var all = new List<(int, int, bool)>();
+        var all = _ammoAll; // reused: one list per ammo message otherwise (every own shot)
+        all.Clear();
         foreach (var gi in _ctx.Hotbar.Slots)
             if (gi < a.Slots.Count) all.Add((a.Slots[gi].Mag, a.Slots[gi].Reserve, _ctx.Weapons.Weapons[gi].MagazineSize == 0));
         var (mag, reserve) = a.Slots[a.Slot - 1];

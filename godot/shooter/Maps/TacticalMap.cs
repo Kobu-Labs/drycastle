@@ -704,6 +704,9 @@ public sealed partial class TacticalMap : Control
 static class MapGlyphs
 {
     static readonly Vector2[] Arrow = { new(0, -13), new(10, 11), new(0, 5), new(-10, 11) };
+    // scratch for the glyphs the maps draw every frame (no garbage per marker)
+    static readonly Vector2[] BlipPts = new Vector2[5], TriPts = new Vector2[3], ShellPts = new Vector2[3];
+    static readonly Vector2[] Diagonals = { new(1, 1), new(1, -1) };
 
     public static void Vehicle(CanvasItem c, Vector2 p)
     {
@@ -749,7 +752,8 @@ static class MapGlyphs
     {
         var a = blip.Alpha(reduceMotion);
         var r = (5f + 5f * blip.Growth(reduceMotion)) * scale;
-        var pts = new[] { p + new Vector2(0, -r), p + new Vector2(r, 0), p + new Vector2(0, r), p + new Vector2(-r, 0), p + new Vector2(0, -r) };
+        var pts = BlipPts; // main thread only: DrawPolyline copies it
+        pts[0] = pts[4] = p + new Vector2(0, -r); pts[1] = p + new Vector2(r, 0); pts[2] = p + new Vector2(0, r); pts[3] = p + new Vector2(-r, 0);
         var shell = ShooterTheme.Outline; shell.A *= a;
         var ink = ShooterTheme.Enemy; ink.A = a;
         c.DrawPolyline(pts, shell, 4f * scale, true);
@@ -766,7 +770,7 @@ static class MapGlyphs
         c.DrawArc(p, r, 0f, Mathf.Tau, 48, ShooterTheme.Outline, 6f, true);
         c.DrawArc(p, r, 0f, Mathf.Tau, 48, ShooterTheme.Danger, 3f, true);
         var x = r * 0.6f;
-        foreach (var d in new[] { new Vector2(1, 1), new Vector2(1, -1) })
+        foreach (var d in Diagonals)
         {
             c.DrawLine(p - d * x, p + d * x, ShooterTheme.Outline, 5f);
             c.DrawLine(p - d * x, p + d * x, ShooterTheme.Danger, 2.5f);
@@ -806,8 +810,10 @@ static class MapGlyphs
     /// <summary>The waypoint: a downward triangle whose tip is the point, in the waypoint green (a shape no other marker has; never colour only).</summary>
     public static void Waypoint(CanvasItem c, Vector2 p, float scale)
     {
-        var tri = new[] { p + new Vector2(-9, -15) * scale, p + new Vector2(9, -15) * scale, p };
-        c.DrawColoredPolygon(new[] { tri[0] + new Vector2(-2, -2), tri[1] + new Vector2(2, -2), tri[2] + new Vector2(0, 3) }, ShooterTheme.Outline);
+        var tri = TriPts; var shell = ShellPts; // main thread only: DrawColoredPolygon copies them
+        tri[0] = p + new Vector2(-9, -15) * scale; tri[1] = p + new Vector2(9, -15) * scale; tri[2] = p;
+        shell[0] = tri[0] + new Vector2(-2, -2); shell[1] = tri[1] + new Vector2(2, -2); shell[2] = tri[2] + new Vector2(0, 3);
+        c.DrawColoredPolygon(shell, ShooterTheme.Outline);
         c.DrawColoredPolygon(tri, ShooterTheme.Waypoint);
     }
 

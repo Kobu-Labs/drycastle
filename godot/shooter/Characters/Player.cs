@@ -224,9 +224,8 @@ public partial class Player : CharacterBody3D
         var (dist, height) = def != null ? ChaseCamera.Wanted(def) : (ChaseCamera.BaseDistance, ChaseCamera.BaseHeight);
         var focus = carPos + Vector3.Up * height;
         // world only (vehicles are on their own layer), so the camera comes in at walls, trees and buildings; coming in is instant, going out eased
-        var q = PhysicsRayQueryParameters3D.Create(focus, focus - fwd * dist);
-        q.CollisionMask = CollisionLayers.World;
-        q.Exclude = _selfOnly ??= new Godot.Collections.Array<Rid> { GetRid() };
+        var q = CameraQuery(); // one query object, refilled every frame of the chase view
+        q.From = focus; q.To = focus - fwd * dist;
         var hit = GetWorld3D().DirectSpaceState.IntersectRay(q);
         var free = hit.Count > 0 ? (hit["position"].AsVector3() - focus).Length() - ChaseCamera.Margin : dist;
         _chaseDist = fresh ? Mathf.Max(ChaseCamera.MinDistance, Mathf.Min(dist, free)) : ChaseCamera.Step(_chaseDist, dist, free, dt);
@@ -241,6 +240,9 @@ public partial class Player : CharacterBody3D
     bool _flightChase;
     Vector3 _chaseFocus, _chaseFocusVel;
     Godot.Collections.Array<Rid>? _selfOnly;
+    PhysicsRayQueryParameters3D? _cameraQuery;
+    /// <summary>The chase cameras' ray: the world only, not this body; made once (a new query object per frame otherwise).</summary>
+    PhysicsRayQueryParameters3D CameraQuery() => _cameraQuery ??= new PhysicsRayQueryParameters3D { CollisionMask = CollisionLayers.World, Exclude = _selfOnly ??= new Godot.Collections.Array<Rid> { GetRid() } };
 
     /// <summary>
     /// The pilot's chase camera on a helicopter. The view turns with the mouse at once (its yaw is also the heading the nose swings to), so the
@@ -307,9 +309,8 @@ public partial class Player : CharacterBody3D
         var focus = _chaseFocus + Vector3.Up * cam.Height;
         var want = focus - look * cam.Distance;
         // keep the camera out of the ground and the walls: it comes in along its own line of sight
-        var q = PhysicsRayQueryParameters3D.Create(focus, want);
-        q.CollisionMask = CollisionLayers.World;
-        q.Exclude = _selfOnly ??= new Godot.Collections.Array<Rid> { GetRid() };
+        var q = CameraQuery();
+        q.From = focus; q.To = want;
         var hit = GetWorld3D().DirectSpaceState.IntersectRay(q);
         if (hit.Count > 0) want = hit["position"].AsVector3() + look * 0.4f;
         _camera.GlobalPosition = want;
@@ -449,28 +450,33 @@ public partial class Player : CharacterBody3D
         SetState(s);
     }
 
+    // the actions as StringName, made once: a string is converted (a new StringName) at every call, 15 a physics tick
+    static readonly StringName ActJump = "jump", ActSprint = "sprint", ActCrouch = "crouch", ActProne = "prone", ActFire = "fire", ActZoom = "zoom", ActReload = "reload",
+        ActThrowGrenade = "throw_grenade", ActInteract = "interact", ActHeadlights = "headlights", ActKillstreak = "killstreak",
+        ActMoveRight = "move_right", ActMoveLeft = "move_left", ActMoveForward = "move_forward", ActMoveBack = "move_back";
+
     MoveInput ReadInput()
     {
         if (InputOverride is { } o) return o;
         var b = MoveButtons.None;
-        if (Input.IsActionPressed("jump")) b |= MoveButtons.Jump;
-        if (Input.IsActionPressed("sprint")) b |= MoveButtons.Sprint;
-        if (Input.IsActionPressed("crouch")) b |= MoveButtons.Crouch;
-        if (Input.IsActionPressed("prone")) b |= MoveButtons.Prone;
-        if (!HandsBusy && Input.IsActionPressed("fire")) b |= MoveButtons.Fire;
-        if (!HandsBusy && Input.IsActionPressed("zoom")) b |= MoveButtons.Aim;
-        if (Input.IsActionPressed("reload")) b |= MoveButtons.Reload;
-        if (!HandsBusy && Input.IsActionPressed("throw_grenade")) b |= MoveButtons.Throw;
-        if (Input.IsActionPressed("interact")) b |= MoveButtons.Use;
-        if (Input.IsActionPressed("headlights")) b |= MoveButtons.Headlights;
-        if (!HandsBusy && Input.IsActionPressed("killstreak")) b |= MoveButtons.Killstreak; // Q marks an animal while the binoculars are up
+        if (Input.IsActionPressed(ActJump)) b |= MoveButtons.Jump;
+        if (Input.IsActionPressed(ActSprint)) b |= MoveButtons.Sprint;
+        if (Input.IsActionPressed(ActCrouch)) b |= MoveButtons.Crouch;
+        if (Input.IsActionPressed(ActProne)) b |= MoveButtons.Prone;
+        if (!HandsBusy && Input.IsActionPressed(ActFire)) b |= MoveButtons.Fire;
+        if (!HandsBusy && Input.IsActionPressed(ActZoom)) b |= MoveButtons.Aim;
+        if (Input.IsActionPressed(ActReload)) b |= MoveButtons.Reload;
+        if (!HandsBusy && Input.IsActionPressed(ActThrowGrenade)) b |= MoveButtons.Throw;
+        if (Input.IsActionPressed(ActInteract)) b |= MoveButtons.Use;
+        if (Input.IsActionPressed(ActHeadlights)) b |= MoveButtons.Headlights;
+        if (!HandsBusy && Input.IsActionPressed(ActKillstreak)) b |= MoveButtons.Killstreak; // Q marks an animal while the binoculars are up
         if (_state.OnLadder) b &= ~MoveButtons.Fire; // no firing with both hands on a ladder
         var captured = Input.MouseMode == Input.MouseModeEnum.Captured;
         var moves = captured || MoveWithFreeMouse;
         return new MoveInput
         {
-            MoveX = moves ? (Input.IsActionPressed("move_right") ? 1 : 0) - (Input.IsActionPressed("move_left") ? 1 : 0) : 0,
-            MoveY = moves ? (Input.IsActionPressed("move_forward") ? 1 : 0) - (Input.IsActionPressed("move_back") ? 1 : 0) : 0,
+            MoveX = moves ? (Input.IsActionPressed(ActMoveRight) ? 1 : 0) - (Input.IsActionPressed(ActMoveLeft) ? 1 : 0) : 0,
+            MoveY = moves ? (Input.IsActionPressed(ActMoveForward) ? 1 : 0) - (Input.IsActionPressed(ActMoveBack) ? 1 : 0) : 0,
             Yaw = _yaw,
             Buttons = captured ? b : MoveWithFreeMouse ? b & (MoveButtons.Jump | MoveButtons.Sprint | MoveButtons.Crouch | MoveButtons.Prone) : MoveButtons.None,
             SpeedScale = 1,
