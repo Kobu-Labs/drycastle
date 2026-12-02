@@ -57,7 +57,7 @@ public sealed class ScudFile : IVersioned
         if (m.WarnSeconds >= m.FlightMinSeconds) throw new DataFileException("scud.json: missile.warn_seconds must be shorter than the shortest flight (flight_min_seconds)");
 
         var ev = Event;
-        NonNeg(ev.SpawnWeight, "event.spawn_weight"); NonNeg(ev.XpReward, "event.xp_reward");
+        NonNeg(ev.XpReward, "event.xp_reward");
         if (!(ev.SearchRadiusCells is >= 1 and <= 40)) throw new DataFileException("scud.json: event.search_radius_cells must be between 1 and 40");
         Pos(ev.DespawnMinutes, "event.despawn_minutes"); Pos(ev.CartCooldownSeconds, "event.cart_cooldown_seconds"); NonNeg(ev.MinPlayerDistanceM, "event.min_player_distance_m");
         NonNeg(ev.CartStandoffM, "event.cart_standoff_m"); Pos(ev.SpotClearanceM, "event.spot_clearance_m");
@@ -179,8 +179,6 @@ public sealed class ScudBlastData
 /// <summary>scud.json "event": the Scud event (<see cref="ScudEventRun"/>, GLOSSARY "Scud event").</summary>
 public sealed class ScudEventData
 {
-    /// <summary>The weight of this event in a future scheduler's draw (no scheduler runs events yet: <c>/event scud</c> starts it). 0: never drawn.</summary>
-    public double SpawnWeight { get; set; } = 1;
     /// <summary>The search area's radius, in grid cells of the tactical map (<see cref="ScudSearch.RadiusM"/>).</summary>
     public int SearchRadiusCells { get; set; } = 9;
     /// <summary>Nobody boarded the truck in this long: it is removed with its carts, no reward. Minutes.</summary>

@@ -61,7 +61,14 @@ internal sealed class ServerContext
     }
 
     /// <summary>A chat line to one player.</summary>
-    public void ChatTo(ServerClient c, ChatLineKind kind, string text) => SendEvent(c, EventKind.ChatLine, ChatEvents.EncodeLine(new ChatLine(kind, "", text)));
+    public void ChatTo(ServerClient? c, ChatLineKind kind, string text)
+    {
+        if (c == null) { Godot.GD.Print($"server: event schedule: {text}"); return; } // nobody typed it: the Event schedule started the kind, its answer goes to the log
+        SendEvent(c, EventKind.ChatLine, ChatEvents.EncodeLine(new ChatLine(kind, "", text)));
+    }
+
+    /// <summary>Who started an Event, for the log and the answer: the admin, or the Event schedule (null).</summary>
+    public static string Starter(ServerClient? admin) => admin == null ? "The schedule" : admin.Name;
 
     /// <summary>A chat line to everyone.</summary>
     /// <summary>A player's chat line to everyone. Only players' messages are broadcast: a command's result goes to the one who ran it (<see cref="ChatTo"/>), never to all.</summary>

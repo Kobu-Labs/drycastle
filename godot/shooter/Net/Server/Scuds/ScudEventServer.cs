@@ -97,7 +97,7 @@ internal sealed class ScudEventServer
     // ---- the lifecycle ----
 
     /// <summary>"/event scud": the truck is hidden, the carts stand at the bunkers and the intel board names the search area. The answer to the admin says where the truck really is (the only place that does).</summary>
-    public void Start(ServerClient admin)
+    public void Start(ServerClient? admin)
     {
         if (_events.WhyNotStart(EventBook.Scud) is { } busy) { _ctx.ChatTo(admin, ChatLineKind.Error, busy); return; }
         if (_run.TruckOut) { _ctx.ChatTo(admin, ChatLineKind.Error, "A Scud truck from the last event is still out. It has to be destroyed first."); return; }
@@ -117,7 +117,7 @@ internal sealed class ScudEventServer
         _run.Begin(area, (float)(_scud.Event.DespawnMinutes * 60.0));
         _events.Start(EventBook.Scud, _ctx.Now);
         _intel.Announce(ScudEventRun.Intel(_ctx.Now, area));
-        _ctx.ChatTo(admin, ChatLineKind.Info, $"{admin.Name} started the Scud event. A top secret weapon has been located: read the intel board at the base.");
+        _ctx.ChatTo(admin, ChatLineKind.Info, $"{ServerContext.Starter(admin)} started the Scud event. A top secret weapon has been located: read the intel board at the base.");
 
         _slots.Clear();
         _slots.AddRange(_places.Bunkers());
@@ -126,7 +126,7 @@ internal sealed class ScudEventServer
         var grid = sheet is { } s ? TacticalMapMath.ReferenceOf(area.Centre, s.Origin.X, s.Origin.Y + s.Side, s.Side) : $"{area.Centre.X:0},{area.Centre.Y:0}";
         var cells = sheet != null ? ScudSearch.Cells(radius, extent) : _scud.Event.SearchRadiusCells;
         _ctx.ChatTo(admin, ChatLineKind.Info, $"Scud event: search area centred on {grid}, radius {cells} cells ({radius:0} m). The truck is really at x {spot.Pos.X:0}, z {spot.Pos.Z:0} (" + (spot.FromZone ? "a baked scud zone point" : "FALLBACK: open ground, the map has no scud zone") + $"); {_slots.Count} bunker cart(s). Nobody else is told.");
-        GD.Print($"server: Scud event started by {admin.Name} #{admin.Id}: truck {truck.Id} at ({spot.Pos.X:F1},{spot.Pos.Y:F1},{spot.Pos.Z:F1}), {(spot.FromZone ? "scud zone point" : "FALLBACK spawn point")}, area centre ({area.Centre.X:F0},{area.Centre.Y:F0}) radius {radius:F0} m, {_slots.Count} bunker carts, despawns in {_scud.Event.DespawnMinutes:F0} min");
+        GD.Print($"server: Scud event started by {ServerContext.Starter(admin)} #{admin?.Id ?? 0}: truck {truck.Id} at ({spot.Pos.X:F1},{spot.Pos.Y:F1},{spot.Pos.Z:F1}), {(spot.FromZone ? "scud zone point" : "FALLBACK spawn point")}, area centre ({area.Centre.X:F0},{area.Centre.Y:F0}) radius {radius:F0} m, {_slots.Count} bunker carts, despawns in {_scud.Event.DespawnMinutes:F0} min");
     }
 
     /// <summary>"/event current end": the truck counts as found by the caller, who is paid.</summary>

@@ -159,12 +159,16 @@ public static class ChatCommands
                 ("soccer", "a soccer match of the village teams on the pitch; shoot or drive the ball into a goal yourself and futbalitrine may turn up (kill every player and the match is off)"),
                 ("demon", "TEST: the pastor turns into the demon now; stand in the church to fight it"),
                 ("current", "the running event (with end)"),
+                ("schedule", "the Event schedule, which starts events by itself: its state and when the next one is drawn (with on, off or now)"),
             },
             ChatArgKind.Choice when cmd.Name == "event" => new[]
             {
                 ("clear", "take the test event off the intel screen again (with intel)"),
                 ("end", "conclude the running event as if it was completed (with current)"),
                 ("cancel", "remove the running event with no reward (with current; the Holy Mass cannot be cancelled)"),
+                ("on", "the Event schedule starts events again (with schedule)"),
+                ("off", "the Event schedule starts no events until it is turned on or the server restarts (with schedule)"),
+                ("now", "the Event schedule draws its next event at once (with schedule)"),
             },
             ChatArgKind.Choice when cmd.Name == "scud" => new[] { ("spawn", "a Scud truck stands in front of you"), ("reload", "the truck you ride (or the nearest within 40 m) is loaded at once, when its rack is down"), ("blast", "TEST: a Scud blast 200 m ahead of you, credited to you"), ("state", "say the launcher's state of the truck") },
             ChatArgKind.Choice when cmd.Name == "houses" => new[] { ("restore", "every hollow house whole, as at the round's start") },

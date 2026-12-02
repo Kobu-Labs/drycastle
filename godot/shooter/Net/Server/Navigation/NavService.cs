@@ -66,7 +66,7 @@ internal sealed class NavService
     }
 
     /// <summary>The navigation mesh, built when first needed (the server pauses for a few seconds); false when it is not there (no map, or the build failed).</summary>
-    public bool Ensure(ServerClient c)
+    public bool Ensure(ServerClient? c)
     {
         if (_nav == null && !_tried)
         {

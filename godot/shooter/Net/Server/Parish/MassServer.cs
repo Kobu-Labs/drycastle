@@ -33,13 +33,13 @@ internal sealed class MassServer
     readonly Sitters _sitters;
     readonly StatusServer _status;
     readonly EventBook _events;
-    readonly Func<ServerClient, bool> _ensureNav;
+    readonly Func<ServerClient?, bool> _ensureNav;
     bool _dirty;
     bool _won; // the demon was killed: the event is a win although the Mass itself was void
     MassPhase _was; // the phase before the one just announced: a Mass that ran to Completed is a win, anything else is cancelled
 
     /// <param name="ensureNav">The navigation mesh, built when first needed (the server pauses for a few seconds); false when it could not be built.</param>
-    public MassServer(ServerContext ctx, HolyMassFile holyMass, CitizenServer citizens, ChurchServer church, DemonServer demon, Sitters sitters, StatusServer status, EventBook events, Func<ServerClient, bool> ensureNav)
+    public MassServer(ServerContext ctx, HolyMassFile holyMass, CitizenServer citizens, ChurchServer church, DemonServer demon, Sitters sitters, StatusServer status, EventBook events, Func<ServerClient?, bool> ensureNav)
     {
         _ctx = ctx; _holyMass = holyMass; _citizens = citizens; _church = church; _demon = demon; _sitters = sitters; _status = status; _events = events; _ensureNav = ensureNav;
     }
@@ -60,7 +60,7 @@ internal sealed class MassServer
     public bool SeatNear(System.Numerics.Vector3 at) => Event is { Running: true } m && m.SeatNear(at) != null;
 
     /// <summary>Why the Mass cannot be set up (no church, no navigation), or null; builds the navigation the first time.</summary>
-    public string? Ensure(ServerClient c)
+    public string? Ensure(ServerClient? c)
     {
         if (_citizens.Ensure() is { } why) return why;
         if (!_ensureNav(c)) return "The Mass needs the navigation mesh, which failed to build. See the server log.";
@@ -84,7 +84,7 @@ internal sealed class MassServer
     }
 
     /// <summary>"/event mass": the gather starts, the bells ring.</summary>
-    public void Chat(ServerClient c)
+    public void Chat(ServerClient? c)
     {
         if (_events.Current is { Kind: not EventBook.Mass } && _events.WhyNotStart(EventBook.Mass) is { } busy) { _ctx.ChatTo(c, ChatLineKind.Error, busy); return; }
         if (Ensure(c) is { } why) { _ctx.ChatTo(c, ChatLineKind.Error, why); return; }
@@ -94,7 +94,7 @@ internal sealed class MassServer
         if (sent == 0) GD.PrintErr("server: holy mass: no citizen could leave (no house in range or no route); the pastor and monks stand alone");
         _dirty = false;
         SendState(bells: true);
-        _ctx.ChatTo(c, ChatLineKind.Info, $"{c.Name} started the Holy Mass.");
+        _ctx.ChatTo(c, ChatLineKind.Info, $"{ServerContext.Starter(c)} started the Holy Mass.");
         _ctx.ChatTo(c, ChatLineKind.Info, $"Holy Mass: {sent} citizens walk to the church, the Mass begins {_holyMass.Mass.StartDelaySeconds:0} s after the last one has sat down (at the latest in {_holyMass.Mass.BellsLeadSeconds + _holyMass.Mass.GatherSeconds:0} s) and lasts {_holyMass.Mass.MassSeconds:0} s. /event current end concludes it.");
     }
 

@@ -38,7 +38,7 @@ internal sealed class ThievesServer
     }
 
     /// <summary>"/event thieves": the run begins, the intel board and the village are told.</summary>
-    public void Start(ServerClient admin)
+    public void Start(ServerClient? admin)
     {
         if (_events.WhyNotStart(EventBook.Thieves) is { } busy) { _ctx.ChatTo(admin, ChatLineKind.Error, busy); return; }
         if (_ctx.Match.Phase != MatchPhase.Running) { _ctx.ChatTo(admin, ChatLineKind.Error, "No round is running."); return; }
@@ -46,11 +46,11 @@ internal sealed class ThievesServer
         if (_raids.NoRoads) { _ctx.ChatTo(admin, ChatLineKind.Error, "The map has no roads (roads.json) for the Raid vans."); return; }
         ClearCrews(); // what a run before left (wrecks, crews that fled) and the stops it used
         _events.Start(EventBook.Thieves, _ctx.Now);
-        _raids.Admin = admin.Id;
+        _raids.Admin = admin?.Id ?? 0; // 0: the schedule started it, a fallback van goes near any human
         _event.Begin(_data.Raids, _rng); // the first van of the convoy is due on the next tick
         _intel.Announce(ThievesEvent.Intel(_ctx.Now));
-        _ctx.ChatTo(admin, ChatLineKind.Info, $"{admin.Name} started the Thieves event. Thieves are coming to the village.");
-        GD.Print($"server: Thieves event started by {admin.Name} #{admin.Id}");
+        _ctx.ChatTo(admin, ChatLineKind.Info, $"{ServerContext.Starter(admin)} started the Thieves event. Thieves are coming to the village.");
+        GD.Print($"server: Thieves event started by {ServerContext.Starter(admin)} #{admin?.Id ?? 0}");
     }
 
     /// <summary>Once a tick (after the Mass): the routes the Gang members wait for, the Raids (their crews, their vans' contact with the world), the voice lines and the wave: the next van

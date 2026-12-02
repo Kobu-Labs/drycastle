@@ -145,7 +145,7 @@ internal sealed class BigfootServer
     // ---- the lifecycle ----
 
     /// <summary>"/event bigfoot": spawns it at a baked point of a <c>bigfoot</c> zone, or, with none on the map, near a random living player (a dev fallback, said to the admin and in the log).</summary>
-    public void Start(ServerClient admin)
+    public void Start(ServerClient? admin)
     {
         if (_life.WhyNotStart(_events) is { } why) { _ctx.ChatTo(admin, ChatLineKind.Error, why); return; } // an event runs, or the last Bigfoot still lies where it fell
         if (_ctx.Match.Phase != MatchPhase.Running) { _ctx.ChatTo(admin, ChatLineKind.Error, "No round is running."); return; }
@@ -181,9 +181,9 @@ internal sealed class BigfootServer
         _lifeStart = _ctx.Tick;
         _events.Start(EventBook.Bigfoot, _ctx.Now);
         Fx(BigfootFxKind.Appear, bf.Position);
-        _ctx.ChatTo(admin, ChatLineKind.Info, $"{admin.Name} started the Bigfoot event. Something huge is moving through the village.");
+        _ctx.ChatTo(admin, ChatLineKind.Info, $"{ServerContext.Starter(admin)} started the Bigfoot event. Something huge is moving through the village.");
         if (fallback) _ctx.ChatTo(admin, ChatLineKind.Info, $"The map has no bigfoot zone, so this is the dev fallback: it appeared {Flat(bf.Position, nearPos):0} m from {nearName}.");
-        GD.Print($"server: Bigfoot started by {admin.Name} #{admin.Id} at ({bf.Position.X:F1},{bf.Position.Y:F1},{bf.Position.Z:F1}), {(fallback ? $"FALLBACK spawn near {nearName} (the map has no bigfoot zone)" : "a baked bigfoot zone point")}, hits needed {bf.HitsNeeded}, {participants} participants");
+        GD.Print($"server: Bigfoot started by {ServerContext.Starter(admin)} #{admin?.Id ?? 0} at ({bf.Position.X:F1},{bf.Position.Y:F1},{bf.Position.Z:F1}), {(fallback ? $"FALLBACK spawn near {nearName} (the map has no bigfoot zone)" : "a baked bigfoot zone point")}, hits needed {bf.HitsNeeded}, {participants} participants");
     }
 
     /// <summary>A random spot between the fallback distances from <paramref name="anchor"/> with ground under it, or null.</summary>
