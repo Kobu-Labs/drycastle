@@ -31,10 +31,9 @@ from drycastle_pipeline.edits.schema import DEFAULT_EDITS, EditsError, load_edit
 from drycastle_pipeline.ground.areas import (
     ground_kind,
     ground_types,
-    ground_units,
+    patched_units,
     type_colours,
     water_kinds,
-    with_parcel_types,
 )
 from drycastle_pipeline.ground.attributes import attributes_of
 from drycastle_pipeline.ground.patches import plan_patches
@@ -72,13 +71,13 @@ def build_input(work_dir: Path, rules_path: Path, edits_path: Path) -> tuple[dic
     tree_cfg = load_section("props", rules_path)["trees"]
     terrain, _ = load_terrain(work_dir)
     parcels_doc = json.loads((work_dir / "parcels.json").read_text())
-    units = with_parcel_types(ground_units(parcels_doc), edits_path)
+    types = ground_types(rules_path, edits_path)
+    units = patched_units(parcels_doc, edits_path, types)
     buildings = json.loads((work_dir / "buildings.json").read_text())["buildings"]
     props = json.loads((work_dir / "props.json").read_text())
     graph = json.loads((work_dir / "roads.json").read_text())
     objects_path = work_dir / "objects.json"
     objects = json.loads(objects_path.read_text())["objects"] if objects_path.is_file() else []
-    types = ground_types(rules_path, edits_path)
     colours = ParcelColours(units, {**load_section("terrain", rules_path)["colours"], **type_colours(types)})
 
     # the unit table: recipe (None: no detail), terrain colour, whether the whole unit is the dike

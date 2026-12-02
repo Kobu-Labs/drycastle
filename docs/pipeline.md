@@ -137,7 +137,8 @@ code (`ground/attributes.py`, mirrored in `godot/viewer/Edits/GroundTypeEdits.cs
 * **Every point has exactly one ground type.** A ground area has one `kind`, and the terrain, detail and water stages read
   that type. There are no stacks: what an area means in play is a separate overlay, the zones.
 * A type with only `colours` (no recipe) is valid: it is the ground of a colour (no detail patches, no clutter). That is how
-  a colour that no type has is drawn: as a ground type of your own, then a patch of it.
+  a colour that no type has is drawn: as a ground type of your own, then a patch of it. This holds on a parcel too: a patch
+  over a garden clears the garden's clutter and detail under it (see "Ground patches").
 * A type with an OSM source (`osm`) or a `rule` has to carry an attribute: the land it takes has to look like
   something.
 
@@ -155,6 +156,12 @@ attribute (the flat surface of the body of water, metres on the terrain datum) a
 
 * **Ground.** `ground.drawn_ground` turns the patches into ground areas of their type (the higher ID winning an overlap),
   before the rule types, never into a parcel. The terrain, detail, trees and everything else follow from the type.
+* **On a parcel.** A patch that lies on a parcel (a garden with a pitch) wins over the parcel's yard: `ground.with_patch_ground`
+  (read through `ground.patched_units` by the detail stage, both engines, and the terrain colour) cuts the parcel where a patch lies. The
+  part under a patch is a unit of its own (`<parcel>~<patch>`, the parcel with `ground_type` = the patch's type) with that type's
+  colour and recipe, a colour-only type has no clutter, no detail patches and no meadow there; the parcel keeps the rest under
+  its own ID, so a parcel no patch touches is unchanged. Fence, buildings, trees and the parcel itself (its ID, outline) stay
+  the parcel's; `detail` `only` names such a unit by its own ID. The parcels stage is not involved: `make detail` and `make export` suffice.
 * **Water.** A patch of a water type is no ground area. It makes a body of water exactly as a `water_y` shape does: the
   drawn outline is only a hint, the water lies wherever the terrain below the outline is under `water_y`
   (`water.wet_area`), and the body goes to `water.json` (swimming, the shooter's water surface; the body's `id`
@@ -621,6 +628,9 @@ directory (experiments). The module is `detail/detail.py`; every number is in th
 the only place that reads the parcel kind; a real area-type layer replaces that one function. Parcels are clipped to
 the terrain coverage first (a parcel part under 4 m2 gets nothing). Water bodies, buildings, fences, trunks, placed
 objects (a circle of half the footprint diagonal plus 0.3 m), water patches and the carriageway are kept free.
+A ground patch on a parcel wins over the parcel's yard: the units are cut first (`ground.patched_units`, see "Ground patches"),
+so under a patch the recipe is that of the patch's type (none for a colour-only type: no clutter, no detail patches, no meadow)
+and the parcel's own recipe runs on the rest.
 
 * **garden**: lawn pieces on tan plots (a green garden gets tones of its own terrain colour instead; `lawn.terrain_mix`),
   worn dirt along walls and in the open, a gravel path from the gate (the middle of the longest unfenced stretch of the

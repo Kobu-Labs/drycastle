@@ -22,10 +22,9 @@ from drycastle_pipeline.edits.schema import load_edits
 from drycastle_pipeline.ground.areas import (
     ground_kind,
     ground_types,
-    ground_units,
+    patched_units,
     type_colours,
     water_kinds,
-    with_parcel_types,
 )
 from drycastle_pipeline.ground.attributes import attributes_of
 from drycastle_pipeline.ground.patches import plan_patches
@@ -68,12 +67,13 @@ class Village:
         self.terrain, _ = load_terrain(work_dir)
         parcels_doc = json.loads((work_dir / "parcels.json").read_text())
         self.chunk_m = float(parcels_doc["chunk_size_m"])
-        self.parcels = with_parcel_types(ground_units(parcels_doc), edits_path)  # parcels and ground areas: every unit gets its recipe
+        self.types = ground_types(rules_path, edits_path)
+        # parcels and ground areas: every unit gets its recipe; a ground patch on a parcel is a unit of its type (the parcel keeps the rest)
+        self.parcels = patched_units(parcels_doc, edits_path, self.types)
         buildings = json.loads((work_dir / "buildings.json").read_text())["buildings"]
         props = json.loads((work_dir / "props.json").read_text())
         graph = json.loads((work_dir / "roads.json").read_text())
         objects = json.loads((work_dir / "objects.json").read_text())["objects"] if (work_dir / "objects.json").is_file() else []
-        self.types = ground_types(rules_path, edits_path)
         colours = ParcelColours(self.parcels, {**load_section("terrain", rules_path)["colours"], **type_colours(self.types)})
         self._type_cfg: dict[str, dict] = {}
         self.colour = {p["id"]: colours._pick(p) for p in self.parcels}
