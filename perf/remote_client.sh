@@ -28,7 +28,7 @@ HOST=${HOST:-gpu}
 ROOT='drycastle-perf'               # under the home folder there
 INSTALL='.local/share/Drycastle/game'
 here=$(cd "$(dirname "$0")/.." && pwd)
-r() { ssh -o BatchMode=yes -o ConnectTimeout=10 "$HOST" "$@"; }
+r() { ssh -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 "$HOST" "$@"; }
 builddir() { [ "$1" = installed ] && echo "\$HOME/$INSTALL" || echo "\$HOME/$ROOT/builds/$1"; }
 # The build's assets: the install's files by link, and from here every file the install lacks or has in another size (a build newer than the install).
 sync_assets() {
