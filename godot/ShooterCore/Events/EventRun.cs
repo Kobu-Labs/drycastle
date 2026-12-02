@@ -52,10 +52,10 @@ public sealed class EventRun
 /// </summary>
 public sealed class EventBook
 {
-    public const string Bigfoot = "bigfoot", Mass = "mass", Demon = "demon", Thieves = "thieves", Harvester = "harvester", Scud = "scud";
+    public const string Bigfoot = "bigfoot", Mass = "mass", Demon = "demon", Thieves = "thieves", Harvester = "harvester", Scud = "scud", Soccer = "soccer";
 
     /// <summary>The kinds an admin can start with <c>/event &lt;kind&gt;</c> that take part in "one at a time".</summary>
-    public static readonly IReadOnlyList<string> Startable = new[] { Bigfoot, Mass, Demon, Thieves, Harvester, Scud };
+    public static readonly IReadOnlyList<string> Startable = new[] { Bigfoot, Mass, Demon, Thieves, Harvester, Scud, Soccer };
 
     /// <summary>The running event, or null.</summary>
     public EventRun? Current { get; private set; }

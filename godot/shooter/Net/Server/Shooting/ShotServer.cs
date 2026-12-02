@@ -48,15 +48,15 @@ internal sealed class ShotServer
     readonly Random _rng;
     readonly float _knifeDamage;
     readonly bool _weaponsSmoke;
-    readonly Action<NVec3, NVec3, float> _baleShot;
+    readonly Action<ushort, NVec3, NVec3, float> _baleShot;
     readonly Action<ServerClient, Vector3, Vector3, float, ushort?> _perfShot;
 
     /// <param name="knifeDamage">What a knife does to a sentry turret (turret.json).</param>
-    /// <param name="baleShot">A shot along a line stopped after a length: any bale it passes catches fire (#331).</param>
+    /// <param name="baleShot">A shot of a player along a line stopped after a length: any bale it passes catches fire (#331), the soccer ball it passes is pushed (#509).</param>
     /// <param name="perfShot">The lag-compensation log of a shot (a perf run only).</param>
     public ShotServer(ServerContext ctx, PoseRewind rewind, ShotWorld shot, GlassServer glass, CarDamage carDamage, TargetBook targets, DealDamage deal, SceneryServer scenery, SentryWorld sentries,
         WildlifeServer wildlife, LockOnServer lockOn, RocketSim rockets, PelletFan pellets, ImpactFx impacts, SmokeStats smoke, VehiclesFile vehicles, Random rng, float knifeDamage, bool weaponsSmoke,
-        Action<NVec3, NVec3, float> baleShot, Action<ServerClient, Vector3, Vector3, float, ushort?> perfShot)
+        Action<ushort, NVec3, NVec3, float> baleShot, Action<ServerClient, Vector3, Vector3, float, ushort?> perfShot)
     {
         _ctx = ctx; _rewind = rewind; _shot = shot; _glass = glass; _carDamage = carDamage; _targets = targets; _deal = deal; _scenery = scenery; _sentries = sentries; _wildlife = wildlife;
         _lockOn = lockOn; _rockets = rockets; _pellets = pellets; _impacts = impacts; _smoke = smoke; _vehicles = vehicles; _rng = rng; _knifeDamage = knifeDamage; _weaponsSmoke = weaponsSmoke;
@@ -159,7 +159,7 @@ internal sealed class ShotServer
         _perfShot(c, eye, dir, range, hit?.Id);
         var end = from + along * (hit?.Distance ?? Math.Min(wall, len));
         _ctx.Broadcast(EventKind.Shot, WeaponCodec.Encode(new ShotMsg(c.Id, (byte)shot.WeaponIndex, eye.ToNumerics(), end.ToNumerics())));
-        _baleShot(from.ToNumerics(), along.ToNumerics(), hit?.Distance ?? Math.Min(wall, len)); // any bale the bullet passes catches fire (#331)
+        _baleShot(c.Id, from.ToNumerics(), along.ToNumerics(), hit?.Distance ?? Math.Min(wall, len)); // any bale the bullet passes catches fire (#331), the soccer ball is pushed (#509)
         _scenery.Shot(from.ToNumerics(), along.ToNumerics(), hit?.Distance ?? Math.Min(wall, len)); // and any pole lamp it passes breaks (ADR 0037), any sign plate bends (ADR 0039)
         if (hit is { } h)
         {

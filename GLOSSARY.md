@@ -829,6 +829,18 @@ _Avoid_: collection, bestiary
 How rare a Hunt's weight is for its exact species and look: gold (the heaviest 5 %), silver (10 %), bronze (20 %) or common, read from the weight distribution itself (`HuntRarity`), never counted from the stored hunts. A Life List tile carries the rarest one its owner has hunted, shown as the plaque's rim, a medal and the tier in words. A Mystery creature has none.
 _Avoid_: quality, grade, trophy class
 
+**Soccer event**:
+A match of Footballers on the Pitch: two teams of five and a keeper, a ball, a clock and a score. A goal counts for the team attacking that goal, whoever scored it. A goal whose last touch was a player's (a shot, a vehicle) may leave Futbalitrine in the goal. There is no win; the Event ends at full time, when the winners celebrate and the losers collapse (a draw: everyone stands). If every Footballer is killed, it is cancelled silently.
+_Avoid_: football match, soccer game, minigame
+
+**Pitch**:
+The soccer field of the Soccer event: a flat rectangle with a goal at each end.
+_Avoid_: field, playground, ihrisko
+
+**Footballer**:
+A villager playing in the Soccer event: on a team, with a role (keeper, defender, midfielder, forward) and its own skill, which sets how often its passes, shots, traps and tackles go wrong. It ignores combat and dies to any hit. A Footballer's kick never scores for players. Not a Citizen of the Mass.
+_Avoid_: NPC, player (players are people), soccer citizen
+
 **Collection tier**:
 The highest Hunt rarity tier (bronze, silver, gold) at which a player has every Index species: each species' rarest Hunt is at that tier or better (the Life List tile's rim). Mystery creatures do not count. Tiers stack (gold counts as silver and bronze) and, once reached, stay (a new Index species takes none back). A tier unlocks what carries its `reward_tier`, as unlock rows on the Profile: silver, the hunting rifle (a primary weapon, locked in the loadout editor until then); bronze, the hunting binoculars (an item that replaces the standard pair from the next spawn: narrower view, 4° against 9°, and the mark key (Q, rebindable `binoculars_mark`) while raised highlights the animal under the middle of the view for 30 s, through walls, for its watcher only). A weapon or item is checked against the tier at each Hunt and at join. Rules are in `HuntBook.CollectionTier` (ShooterCore); the server grants on a Hunt and on join.
 _Avoid_: collection level, trophy

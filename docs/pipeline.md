@@ -958,6 +958,12 @@ optional metres on the terrain's datum for a spot above the ground, else the (wa
 `ShooterCore.Mining.MineralNodeFile` (`MapLoader.MineralNodesJson`, `MapAreas.MineralNodes`) and `MineralsServer.BuildNodes` makes a static node of each (an unknown mineral is logged and skipped); the client draws every
 node the server sends with its mineral's crystal effects. No editor tool or MCP tool yet: edit `edits.json` (under its lock) and run `make export`.
 
+**Soccer pitches (`soccer_pitch.json`).** The `soccer_pitches` section of `edits.json` (`SP-0001`: `{"position": [x, y] S-JTSK, "yaw_deg"?, "length"?, "width"?, "goal_width"?, "goal_height"?}`) places the Pitch of the Soccer event (GLOSSARY "Pitch"):
+`position` is the centre spot, `yaw_deg` the direction of the length axis (the +x end) in degrees counter-clockwise from east on the map (default 0), sizes in metres (defaults 60 x 36, goal 5 x 2; all positive, `goal_width` <= `width`).
+`export.docs.build_soccer_pitches` writes `{"version": 1, "axes": "...", "pitches": [{"id", "x", "y", "z", "yaw_deg", "length", "width", "goal_width", "goal_height"}]}` (local metres as `mineral_nodes.json`, `z` the terrain
+height at the centre, every field filled in, sorted by id), listed under `files.soccer_pitch` and written **only when there is a pitch** (a stale file is deleted); the map version is not bumped. The server reads it as
+`ShooterCore.Soccer.SoccerPitchFile` (`MapLoader.SoccerPitchJson`; a bad entry is logged and skipped, no file means no Soccer event). No editor tool yet: edit `edits.json` (under its lock) and run `make export`.
+
 `parcels.json` also carries `zone_kinds`, `[{"name", "label", "group", "tint", "where_ground": [types] | null}]` in catalog
 order, for the editor's Zones tool; the drawn zones are not in it (the editor reads them from `edits.json`).
 

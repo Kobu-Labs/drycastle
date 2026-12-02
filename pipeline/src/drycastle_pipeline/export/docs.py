@@ -9,7 +9,7 @@ from pathlib import Path
 import trimesh
 
 from drycastle_pipeline.detail.meshes import clutter_meshes
-from drycastle_pipeline.edits.schema import load_edits
+from drycastle_pipeline.edits.schema import SOCCER_PITCH_DEFAULTS, load_edits
 from drycastle_pipeline.export.gltf import build_chunk_scene, to_trimesh
 from drycastle_pipeline.kits.primitives import PRIMITIVES, build_primitive
 from drycastle_pipeline.props.propmeshes import GROUND_BAKED_ONLY, is_forest
@@ -20,6 +20,8 @@ TREES_AXES = "map metres: x east, y north, z up (ground height at the trunk foot
 GROUPS_FILE = "groups.json"
 MINERAL_NODES_FILE = "mineral_nodes.json"
 MINERAL_NODES_FORMAT_VERSION = 1
+SOCCER_PITCH_FILE = "soccer_pitch.json"
+SOCCER_PITCH_FORMAT_VERSION = 1
 
 
 def write_clutter_meshes(path: Path) -> str:
@@ -181,6 +183,25 @@ def build_mineral_nodes(mineral_nodes: dict[str, dict], origin, terrain) -> dict
             continue
         nodes.append({"id": nid, "mineral": e["mineral"], "x": round(x, 3), "y": round(y, 3), "z": round(z, 3)})
     return {"version": MINERAL_NODES_FORMAT_VERSION, "axes": "local metres, x east, y north, z up (elevation)", "nodes": nodes} if nodes else None
+
+
+def build_soccer_pitches(soccer_pitches: dict[str, dict], origin, terrain) -> dict | None:
+    """The ``soccer_pitch.json`` document, or None when there is no pitch (or no terrain/origin to put it on).
+
+    ``soccer_pitches`` is the ``soccer_pitches`` section of the edits (absolute S-JTSK centres), ``origin`` the map origin of parcels.json
+    and ``terrain`` a ``Terrain``. Centres are local metres (x east, y north, z the terrain height at the centre), sorted by id; a size left out gets
+    its default (``SOCCER_PITCH_DEFAULTS``), so the file always has every field. ``yaw_deg`` is the direction of the length axis, counter-clockwise from east."""
+    if not soccer_pitches or origin is None or terrain is None:
+        return None
+    pitches = []
+    for pid in sorted(soccer_pitches):
+        e = {**SOCCER_PITCH_DEFAULTS, "yaw_deg": 0.0, **soccer_pitches[pid]}
+        x, y = float(e["position"][0]) - origin[0], float(e["position"][1]) - origin[1]
+        z = float(terrain.surface([x], [y])[0])
+        pitches.append({"id": pid, "x": round(x, 3), "y": round(y, 3), "z": round(z, 3), "yaw_deg": float(e["yaw_deg"]),
+                        "length": float(e["length"]), "width": float(e["width"]),
+                        "goal_width": float(e["goal_width"]), "goal_height": float(e["goal_height"])})
+    return {"version": SOCCER_PITCH_FORMAT_VERSION, "axes": "local metres, x east, y north, z up (elevation)", "pitches": pitches}
 
 
 def build_groups(edits_path: Path, parcel_ids) -> dict | None:

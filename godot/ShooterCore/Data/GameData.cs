@@ -1,4 +1,5 @@
 using Drycastle.ShooterCore.Camo;
+using Drycastle.ShooterCore.Soccer;
 using Drycastle.ShooterCore.Citizens;
 using Drycastle.ShooterCore.Companions;
 using Drycastle.ShooterCore.Demon;
@@ -56,6 +57,8 @@ public class GameData
     public ThievesFile Thieves { get; init; } = new();
     /// <summary>holy_mass.json (the citizens of the Holy Mass and, later, the event itself). Defaults when the file is absent.</summary>
     public HolyMassFile HolyMass { get; init; } = new();
+    /// <summary>soccer.json (the Soccer event's match, #509). Defaults when the file is absent.</summary>
+    public SoccerFile Soccer { get; init; } = new();
     /// <summary>holy_mass_demon.json (the demon of the Holy Mass, its fireball and the burn). Defaults when the file is absent (the numbers are then zero: the demon fight needs the file).</summary>
     public DemonFile Demon { get; init; } = new();
     /// <summary>scud.json (the Scud truck's launcher, targeting, missile and blast). The shipped defaults when the file is absent.</summary>
@@ -142,6 +145,7 @@ public class GameData
             Bigfoot = File.Exists(Path.Combine(dir, "bigfoot.json")) ? BigfootFile.Load(Path.Combine(dir, "bigfoot.json")) : new(),
             Thieves = File.Exists(Path.Combine(dir, "thieves.json")) ? ThievesFile.Load(Path.Combine(dir, "thieves.json")) : new(),
             HolyMass = File.Exists(Path.Combine(dir, "holy_mass.json")) ? HolyMassFile.Load(Path.Combine(dir, "holy_mass.json")) : new(),
+            Soccer = File.Exists(Path.Combine(dir, "soccer.json")) ? SoccerFile.Load(Path.Combine(dir, "soccer.json")) : new(),
             Demon = File.Exists(Path.Combine(dir, "holy_mass_demon.json")) ? DemonFile.Load(Path.Combine(dir, "holy_mass_demon.json")) : new(),
             Scud = File.Exists(Path.Combine(dir, "scud.json")) ? ScudFile.Load(Path.Combine(dir, "scud.json")) : ScudFile.Default,
             Plantation = File.Exists(Path.Combine(dir, "plantation.json")) ? PlantationFile.Load(Path.Combine(dir, "plantation.json")) : PlantationFile.Default,

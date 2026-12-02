@@ -123,6 +123,8 @@ public sealed class ServerConfig
     public CropCrushConfig CropCrush = new();
     /// <summary>scud.json: the launcher's timings, the targeting screen, the missile's flight and the blast. The host replaces the defaults with the file.</summary>
     public ScudFile Scud = ScudFile.Default;
+    /// <summary>soccer.json: the Soccer event's match (#509).</summary>
+    public Drycastle.ShooterCore.Soccer.SoccerFile Soccer = new();
 
 
     // The test and measuring modes (Diagnostics/); the hosts' flags set them, a production server leaves them off.
