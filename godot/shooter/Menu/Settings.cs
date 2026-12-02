@@ -22,8 +22,9 @@ public sealed class GameSettings
     public int Msaa = 2; // index into MsaaNames: 0 off, 1 2x, 2 4x, 3 8x
     /// <summary>Display brightness: exposure multiplier on the day/night lighting (1 = as designed).</summary>
     public float Brightness = 1f;
-    /// <summary>The renderer, index into <see cref="RendererMethods"/>: 0 Quality (Forward+), 1 Performance (Mobile; #446). The engine reads it only at start (<see cref="WriteRendererOverride"/>).</summary>
-    public int Renderer;
+    /// <summary>The renderer, a <see cref="RendererChoice"/>: 0 Quality (Forward+), 1 Performance (Mobile; #446), 2 Auto (by graphics card, <see cref="AutoRenderer"/>; no saved choice).
+    /// The engine reads it only at start (<see cref="WriteRendererOverride"/>).</summary>
+    public int Renderer = (int)RendererChoice.Auto;
     // audio (0..1 per bus, same order as Buses)
     public float[] Volume = { 0.8f, 0.7f, 0.8f, 0.8f };
     // gameplay
@@ -51,6 +52,8 @@ public sealed class GameSettings
     /// ignores it; a <c>--rendering-method</c> on the command line (perf/run_route.py) still wins. <see cref="Save"/> writes it.
     /// </summary>
     public const string RendererOverridePath = "user://renderer_override.cfg";
+    /// <summary>The user argument a renderer restart adds (<see cref="ResolveAutoRenderer"/>): never a second one.</summary>
+    const string RendererRestartedFlag = "--renderer-restarted";
     /// <summary>The MSAA of a new install (no settings file yet): 2x. An existing file keeps its saved value, or the old 4x default when it has none.</summary>
     public const int NewInstallMsaa = 1;
 
@@ -83,7 +86,8 @@ public sealed class GameSettings
             s.VSync = (bool)cf.GetValue("graphics", "vsync", true);
             s.Msaa = Math.Clamp((int)cf.GetValue("graphics", "msaa", 2), 0, MsaaNames.Length - 1);
             s.Brightness = SettingsRanges.ClampBrightness((float)(double)cf.GetValue("graphics", "brightness", 1.0));
-            s.Renderer = Math.Max(0, Array.IndexOf(RendererMethods, cf.GetValue("graphics", "renderer", RendererMethods[0]).AsString()));
+            var renderer = cf.GetValue("graphics", "renderer", "auto").AsString();
+            s.Renderer = renderer == "auto" ? (int)RendererChoice.Auto : Math.Max(0, Array.IndexOf(RendererMethods, renderer));
             for (var i = 0; i < Buses.Length; i++)
                 s.Volume[i] = SettingsRanges.ClampVolume((float)(double)cf.GetValue("audio", Buses[i].ToLowerInvariant(), (double)s.Volume[i]));
             s.Sensitivity = SettingsRanges.ClampSens((float)(double)cf.GetValue("gameplay", "sensitivity", 1.0));
@@ -111,7 +115,7 @@ public sealed class GameSettings
         cf.SetValue("graphics", "vsync", VSync);
         cf.SetValue("graphics", "msaa", Msaa);
         cf.SetValue("graphics", "brightness", (double)SettingsRanges.ClampBrightness(Brightness));
-        cf.SetValue("graphics", "renderer", RendererMethods[Renderer]);
+        cf.SetValue("graphics", "renderer", Renderer == (int)RendererChoice.Auto ? "auto" : RendererMethods[Renderer]);
         for (var i = 0; i < Buses.Length; i++) cf.SetValue("audio", Buses[i].ToLowerInvariant(), (double)Volume[i]);
         cf.SetValue("gameplay", "sensitivity", (double)SettingsRanges.ClampSens(Sensitivity));
         cf.SetValue("gameplay", "invert_y", InvertY);
@@ -126,7 +130,7 @@ public sealed class GameSettings
         cf.SetValue("accessibility", "colour_blind", ColorBlind);
         foreach (var a in Keys.Actions) cf.SetValue("controls", a, Keys.Get(a).ToString());
         cf.Save(Path);
-        WriteRendererOverride(Renderer);
+        WriteRendererOverride(ResolvedRenderer);
     }
 
     /// <summary>Writes <see cref="RendererOverridePath"/> for <paramref name="renderer"/>: the choice takes effect at the next start.</summary>
@@ -139,6 +143,36 @@ public sealed class GameSettings
 
     /// <summary>The renderer this process runs with: an index into <see cref="RendererMethods"/>, or -1 (headless, Compatibility).</summary>
     public static int RunningRenderer => Array.IndexOf(RendererMethods, RenderingServer.GetCurrentRenderingMethod());
+
+    static int? _autoRenderer;
+    /// <summary>What Auto picks on this graphics card: an index into <see cref="RendererMethods"/> (<see cref="RendererAuto"/>).</summary>
+    public static int AutoRenderer => _autoRenderer ??= (int)RendererAuto.Pick(RenderingServer.GetVideoAdapterName(), (AdapterKind)(int)RenderingServer.GetVideoAdapterType(), RenderingServer.GetVideoAdapterVendor());
+
+    /// <summary>The renderer this choice runs with: an index into <see cref="RendererMethods"/>, Auto resolved.</summary>
+    public int ResolvedRenderer => Renderer == (int)RendererChoice.Auto ? AutoRenderer : Renderer;
+
+    /// <summary>
+    /// At start, before the menu or map loads: a saved Auto is resolved for this card and logged. A normal client start (<paramref name="mayChange"/>)
+    /// also writes the override for it and, when this process runs the other renderer, restarts once so the pick holds on this launch. A renderer
+    /// forced on the command line, a server, a headless or a perf/test run only logs. True: quitting to restart.
+    /// </summary>
+    public static bool ResolveAutoRenderer(SceneTree tree, bool mayChange)
+    {
+        if (Current.Renderer != (int)RendererChoice.Auto) return false;
+        var pick = AutoRenderer;
+        GD.Print($"renderer: auto -> {(pick == (int)RendererChoice.Performance ? "performance" : "quality")} ({RenderingServer.GetVideoAdapterName()}, {((AdapterKind)(int)RenderingServer.GetVideoAdapterType()).ToString().ToLowerInvariant()})");
+        var engineArgs = OS.GetCmdlineArgs();
+        if (!mayChange || engineArgs.Any(a => a.StartsWith("--rendering-method") || a.StartsWith("--rendering-driver"))) return false;
+        WriteRendererOverride(pick);
+        var running = RunningRenderer;
+        if (running < 0 || running == pick) return false; // Compatibility (no Vulkan): a restart would not change it
+        var userArgs = OS.GetCmdlineUserArgs();
+        if (userArgs.Contains(RendererRestartedFlag)) { GD.PrintErr($"renderer: still {RendererMethods[running]} after the restart, auto wants {RendererMethods[pick]}"); return false; }
+        // engine args (GetCmdlineArgs leaves out the user args), then "--" and the user args with the marker
+        OS.SetRestartOnExit(true, engineArgs.Append("--").Concat(userArgs).Append(RendererRestartedFlag).ToArray());
+        tree.Quit();
+        return true;
+    }
 
     /// <summary>Makes <paramref name="s"/> the live settings and applies every side effect (window, audio buses, input map, theme).</summary>
     public static void Apply(GameSettings s, bool notify = true)

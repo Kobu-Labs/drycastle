@@ -163,8 +163,8 @@ public partial class SettingsScreen : MenuScreen
         Segmented("graphics.msaa", GameSettings.MsaaNames, _draft.Msaa, i => _draft.Msaa = i);
         // the engine picks its renderer at start only (#446): the choice is saved now and says so while it differs from the running one
         var pending = Ui.Lbl("", "HudSmall", 0, true);
-        void ShowPending() { pending.Visible = GameSettings.RunningRenderer >= 0 && _draft.Renderer != GameSettings.RunningRenderer; pending.Text = Strings.F("graphics.renderer.pending", RendererName(GameSettings.RunningRenderer)); }
-        Segmented("graphics.renderer", new[] { RendererName(0), RendererName(1) }, _draft.Renderer, i => { _draft.Renderer = i; ShowPending(); }, "graphics.renderer.help");
+        void ShowPending() { pending.Visible = GameSettings.RunningRenderer >= 0 && _draft.ResolvedRenderer != GameSettings.RunningRenderer; pending.Text = Strings.F("graphics.renderer.pending", RendererName(GameSettings.RunningRenderer)); }
+        Segmented("graphics.renderer", new[] { RendererName(0), RendererName(1), Strings.F("graphics.renderer.auto", RendererName(GameSettings.AutoRenderer)) }, _draft.Renderer, i => { _draft.Renderer = i; ShowPending(); }, "graphics.renderer.help");
         _page.AddChild(pending);
         ShowPending();
         Slider("graphics.brightness", SettingsRanges.BrightnessMin * 100, SettingsRanges.BrightnessMax * 100, 5, _draft.Brightness * 100, v => Strings.F("fmt.percent", (int)v), v => _draft.Brightness = v / 100f);
@@ -283,7 +283,7 @@ public partial class SettingsScreen : MenuScreen
 
     void Apply()
     {
-        var rendererChanged = _draft.Renderer != _saved.Renderer;
+        var rendererChanged = _draft.ResolvedRenderer != _saved.ResolvedRenderer;
         _draft.Save();
         _saved = _draft.Clone();
         RefreshButtons();

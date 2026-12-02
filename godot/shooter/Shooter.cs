@@ -131,6 +131,9 @@ public partial class Shooter : Node3D
         _smokeMove = cfg.Flag("smoke-move");
         _cfg = cfg;
         DevUi.Enabled = OS.IsDebugBuild() || cfg.Flag("dev-ui");
+        var menus = role == "client" && !_smoke && !_smokeMove && !cfg.Flag("move-parity") && !cfg.Flag("offline") && !cfg.Flag("headless-bot") && DisplayServer.GetName() != "headless";
+        // Auto renderer (#446) before anything loads: a normal start may restart once into it; perf and shot runs pick their own, so they only log it
+        if (GameSettings.ResolveAutoRenderer(GetTree(), menus && !OS.GetCmdlineUserArgs().Any(a => a.StartsWith("--perf-") || a.EndsWith("-shots")))) return;
         GameSettings.Apply(GameSettings.Current, false);
         if (cfg.Str("model-shots") != "") { _ = ModelShots.Run(this, cfg.Str("model-shots")); return; }
         if (cfg.Str("hud-shots") != "") { _ = HudShots.Run(this, cfg.Str("hud-shots")); return; }
@@ -148,7 +151,7 @@ public partial class Shooter : Node3D
                 return;
             }
         }
-        if (role == "client" && !_smoke && !_smokeMove && !cfg.Flag("move-parity") && !cfg.Flag("offline") && !cfg.Flag("headless-bot") && DisplayServer.GetName() != "headless")
+        if (menus)
         {
             GameSettings.RestoreWindowSize();
             EnterPhase(AppPhase.Menu);
