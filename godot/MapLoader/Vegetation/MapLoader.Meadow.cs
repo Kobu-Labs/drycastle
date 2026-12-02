@@ -185,6 +185,14 @@ public sealed partial class MapLoader
     readonly List<(int Tx, int Ty, int Layer)> _meadowFree = new();
     int _meadowCursor;
     readonly List<MeadowInstance> _meadowScratch = new();
+    // a tile's build reuses these (main thread, one tile at a time): the instances by kind, the small groups and the MultiMesh upload
+    readonly Dictionary<string, List<(Vector3 P, float Rot, float Scale, byte Tint)>> _meadowByKind = new();
+    readonly Stack<List<(Vector3 P, float Rot, float Scale, byte Tint)>> _meadowListPool = new();
+    readonly List<(Mesh Mesh, string Kind, List<(Vector3 P, float Rot, float Scale, byte Tint)> List)> _meadowSmall = new();
+    float[] _meadowBuffer = Array.Empty<float>();
+    const int MeadowStride = 16; // floats per instance of a MultiMesh with Transform3D and UseColors (RenderingServer.MultimeshSetBuffer): 12 transform, 4 colour
+    readonly List<Vector3> _mergedVerts = new(), _mergedNorms = new();
+    readonly List<Color> _mergedCols = new();
 
     void BuildMeadowTile(MeadowFile m, int tx, int ty, int li, float tileM)
     {
@@ -194,7 +202,9 @@ public sealed partial class MapLoader
         _meadowScratch.Clear();
         MeadowGen.Tile(m, li, tx, ty, MeadowSettings.TileCells, _meadowScratch);
         if (_meadowScratch.Count == 0) return;
-        var byKind = new Dictionary<string, List<(Vector3 P, float Rot, float Scale, byte Tint)>>();
+        foreach (var l in _meadowByKind.Values) { l.Clear(); _meadowListPool.Push(l); }
+        _meadowByKind.Clear(); // pooled, and still filled in the order the kinds come (the nodes and the merged mesh are made in that order)
+        var byKind = _meadowByKind;
         var packActive = PackUndergrowthActive; // the pack's undergrowth draws mushrooms, twigs and ferns itself
         foreach (var i in _meadowScratch)
         {
@@ -203,28 +213,40 @@ public sealed partial class MapLoader
             if (NearTrunk(i.X, i.Y)) continue;
             var z = GroundHeight(i.X, -i.Y);
             if (float.IsNaN(z)) continue;
-            if (!byKind.TryGetValue(i.Kind, out var l)) byKind[i.Kind] = l = new();
+            if (!byKind.TryGetValue(i.Kind, out var l)) byKind[i.Kind] = l = _meadowListPool.Count > 0 ? _meadowListPool.Pop() : new();
             l.Add((new Vector3(i.X, z, -i.Y), i.Rot, i.Scale, i.Tint));
             tile.Instances++;
         }
         var centre = new Vector3((tx + 0.5f) * tileM, 0, -(ty + 0.5f) * tileM);
         var range = MeadowSettings.RangeOf(layer, ClutterScale) + MeadowSettings.TileAllowanceM(m.CellM);
-        List<(Mesh Mesh, string Kind, List<(Vector3 P, float Rot, float Scale, byte Tint)> List)>? small = null;
+        var small = _meadowSmall;
+        small.Clear();
         foreach (var (kind, list) in byKind)
         {
             if (!_meadowMeshes.TryGetValue(kind, out var mesh)) { ClutterWarn("meadow-kind:" + kind, $"meadow: no mesh for kind '{kind}'"); continue; }
-            if (!MeadowSettings.UsesMultiMesh(list.Count)) { (small ??= new()).Add((mesh, kind, list)); continue; }
+            if (!MeadowSettings.UsesMultiMesh(list.Count)) { small.Add((mesh, kind, list)); continue; }
             var node = RentMeadowNode(kind, mesh, list.Count);
             var mm = node.Multimesh;
             var y0 = float.MaxValue; var y1 = float.MinValue;
             foreach (var (p, _, _, _) in list) { y0 = MathF.Min(y0, p.Y); y1 = MathF.Max(y1, p.Y); }
             var origin = new Vector3(centre.X, (y0 + y1) * 0.5f, centre.Z);
+            // one upload for the whole MultiMesh instead of two engine calls per instance: per instance the transform's rows (basis row, origin component) and the colour
+            var n = list.Count * MeadowStride;
+            if (_meadowBuffer.Length < n) _meadowBuffer = new float[Math.Max(n, _meadowBuffer.Length * 2)];
+            var buf = _meadowBuffer;
             for (var k = 0; k < list.Count; k++)
             {
                 var (p, rot, scale, tint) = list[k];
-                mm.SetInstanceTransform(k, new Transform3D(Basis.Identity.Rotated(Vector3.Up, rot).Scaled(new Vector3(scale, scale, scale)), p - origin));
-                mm.SetInstanceColor(k, TintColor(tint));
+                var basis = Basis.Identity.Rotated(Vector3.Up, rot).Scaled(new Vector3(scale, scale, scale));
+                var o = p - origin;
+                var col = TintColor(tint);
+                var j = k * MeadowStride;
+                buf[j] = basis.Row0.X; buf[j + 1] = basis.Row0.Y; buf[j + 2] = basis.Row0.Z; buf[j + 3] = o.X;
+                buf[j + 4] = basis.Row1.X; buf[j + 5] = basis.Row1.Y; buf[j + 6] = basis.Row1.Z; buf[j + 7] = o.Y;
+                buf[j + 8] = basis.Row2.X; buf[j + 9] = basis.Row2.Y; buf[j + 10] = basis.Row2.Z; buf[j + 11] = o.Z;
+                buf[j + 12] = col.R; buf[j + 13] = col.G; buf[j + 14] = col.B; buf[j + 15] = col.A;
             }
+            RenderingServer.MultimeshSetBuffer(mm.GetRid(), buf.AsSpan(0, n));
             var half = tileM * 0.5f + 1f;
             var reachY = Mathf.Max(mesh.GetAabb().Size.Length(), 0.1f) * 1.5f;
             mm.CustomAabb = new Aabb(new Vector3(-half, y0 - origin.Y - reachY, -half), new Vector3(2 * half, y1 - y0 + 2 * reachY, 2 * half));
@@ -233,7 +255,7 @@ public sealed partial class MapLoader
             node.Visible = true;
             tile.Nodes.Add(node);
         }
-        if (small != null && BuildMergedMesh(small, centre, tileM, range, _meadowRoot!, "meadow_merged", _meadowMergedPool) is { } merged) tile.Nodes.Add(merged);
+        if (small.Count > 0 && BuildMergedMesh(small, centre, tileM, range, _meadowRoot!, "meadow_merged", _meadowMergedPool) is { } merged) tile.Nodes.Add(merged);
         _meadowLive[li] += tile.Instances;
     }
 
@@ -260,7 +282,8 @@ public sealed partial class MapLoader
     MeshInstance3D? BuildMergedMesh(List<(Mesh Mesh, string Kind, List<(Vector3 P, float Rot, float Scale, byte Tint)> List)> groups, Vector3 centre, float tileM, float range,
         Node3D parent, string name, Stack<MeshInstance3D>? pool = null)
     {
-        var verts = new List<Vector3>(); var norms = new List<Vector3>(); var cols = new List<Color>();
+        var verts = _mergedVerts; var norms = _mergedNorms; var cols = _mergedCols; // reused: the renderer copies them below
+        verts.Clear(); norms.Clear(); cols.Clear();
         var y0 = float.MaxValue; var y1 = float.MinValue; var reachY = 0.1f;
         var hasNormals = true;
         foreach (var (mesh, kind, list) in groups)
@@ -286,13 +309,16 @@ public sealed partial class MapLoader
             }
         }
         if (verts.Count == 0) return null;
-        var arrays = new Godot.Collections.Array();
-        arrays.Resize((int)Mesh.ArrayType.Max);
-        arrays[(int)Mesh.ArrayType.Vertex] = verts.ToArray();
-        if (hasNormals && norms.Count == verts.Count) arrays[(int)Mesh.ArrayType.Normal] = norms.ToArray();
-        arrays[(int)Mesh.ArrayType.Color] = cols.ToArray();
         var am = new ArrayMesh();
-        am.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
+        using (var arrays = new Godot.Collections.Array()) // disposed here, as the pack tiles' (MapLoader.PackTrees.cs): the native copies go now, not at a collection
+        {
+            arrays.Resize((int)Mesh.ArrayType.Max);
+            using (var v = Variant.CreateFrom(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(verts))) arrays[(int)Mesh.ArrayType.Vertex] = v;
+            if (hasNormals && norms.Count == verts.Count)
+                using (var v = Variant.CreateFrom(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(norms))) arrays[(int)Mesh.ArrayType.Normal] = v;
+            using (var v = Variant.CreateFrom(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(cols))) arrays[(int)Mesh.ArrayType.Color] = v;
+            am.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
+        }
         var half = tileM * 0.5f + 1f;
         am.CustomAabb = new Aabb(new Vector3(-half, y0 - reachY, -half), new Vector3(2 * half, y1 - y0 + 2 * reachY, 2 * half));
         MeshInstance3D node;
