@@ -28,7 +28,20 @@ public sealed partial class MapLoader
     const int MergeArrays = (1 << (int)Mesh.ArrayType.Vertex) | (1 << (int)Mesh.ArrayType.Normal) | (1 << (int)Mesh.ArrayType.Tangent) | (1 << (int)Mesh.ArrayType.Color)
         | (1 << (int)Mesh.ArrayType.TexUV) | (1 << (int)Mesh.ArrayType.TexUV2) | (1 << (int)Mesh.ArrayType.Index);
 
-    readonly record struct MergeKey(ulong Material, int Format, GeometryInstance3D.ShadowCastingSetting Shadow, int Cx, int Cz);
+    readonly record struct MergeKey(ulong Material, int Format, GeometryInstance3D.ShadowCastingSetting Shadow, float RangeM, int Cx, int Cz);
+
+    /// <summary>Meta of a chunk node with a draw range (<see cref="SetAreaDrawRange"/>): the range before the node's own size is added, for the merged mesh to redo.</summary>
+    const string DrawRangeMeta = "draw_range_m";
+
+    /// <summary>Fades a node that covers an area out beyond <paramref name="rangeM"/> from the camera (measured to its centre, so its half diagonal is added).</summary>
+    static void SetAreaDrawRange(GeometryInstance3D g, float rangeM)
+    {
+        var size = g.GetAabb().Size;
+        g.VisibilityRangeEnd = Objects.DrawRangeRules.AreaRangeM(rangeM, size.X, size.Z);
+        g.VisibilityRangeEndMargin = rangeM * Objects.DrawRangeRules.FadeShare;
+        g.VisibilityRangeFadeMode = GeometryInstance3D.VisibilityRangeFadeModeEnum.Self;
+        g.SetMeta(DrawRangeMeta, rangeM);
+    }
 
     /// <summary>Meta of a props node (or a merged mesh of them) that holds baked trees and nothing else: drawn in the shadow pass only once the cards stand for them (MapLoader.PackTrees.cs).</summary>
     const string TreesOnlyMeta = "trees_only";
@@ -130,7 +143,7 @@ public sealed partial class MapLoader
             var xf = mi.Transform;
             for (var p = mi.GetParent() as Node3D; p != null && p != chunk; p = p.GetParent() as Node3D) xf = p.Transform * xf;
             var centre = xf * mesh.GetAabb().GetCenter();
-            var key = new MergeKey(mat.GetInstanceId(), format & MergeArrays, mi.CastShadow,
+            var key = new MergeKey(mat.GetInstanceId(), format & MergeArrays, mi.CastShadow, mi.HasMeta(DrawRangeMeta) ? (float)mi.GetMeta(DrawRangeMeta) : 0f,
                 (int)Mathf.Floor(centre.X / MergeCellM), (int)Mathf.Floor(centre.Z / MergeCellM));
             if (!groups.TryGetValue(key, out var list)) groups[key] = list = new();
             list.Add((mi, xf, a));
@@ -250,6 +263,7 @@ public sealed partial class MapLoader
             CastShadow = first.CastShadow,
         };
         if (list.All(s => s.Node.HasMeta(TreesOnlyMeta))) node.SetMeta(TreesOnlyMeta, true);
+        if (key.RangeM > 0) SetAreaDrawRange(node, key.RangeM);
         return node;
     }
 }

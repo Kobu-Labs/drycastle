@@ -471,6 +471,7 @@ public sealed partial class MapLoader
             var name = mi.Name.ToString();
             // flat on the ground and covered by the terrain's own shadow: nothing visible to cast (and the merge keys on CastShadow)
             if (name.StartsWith("detail_patches") || name.StartsWith("roads")) mi.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
+            if (UseDrawRanges && name.StartsWith("detail_patches")) SetAreaDrawRange(mi, Objects.DrawRangeRules.DetailPatchM); // ground detail fades out (the merge keys on it too)
             ApplyMaterial(mi, name);
             RegisterVisual(mi, name);
         }
