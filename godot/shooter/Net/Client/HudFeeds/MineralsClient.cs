@@ -2,6 +2,7 @@ using Godot;
 using Drycastle.Shooter.Audio;
 using Drycastle.Shooter.Crystals;
 using Drycastle.Shooter.Menu;
+using Drycastle.Shooter.Net.Client.Gear;
 using Drycastle.Shooter.Wildlife;
 using Drycastle.ShooterCore.Hud;
 using Drycastle.ShooterCore.Mining;
@@ -27,6 +28,7 @@ public sealed class MineralsClient
     const string FoundSound = "mineral.found";
 
     readonly ClientContext _ctx;
+    readonly InteractTargets _targets;
     readonly Dictionary<byte, NodeView> _nodes = new();
     /// <summary>The player's finds as the server last said (mineral id to the place among its finders).</summary>
     IReadOnlyDictionary<string, int> _ranks = new Dictionary<string, int>();
@@ -34,7 +36,11 @@ public sealed class MineralsClient
     byte? _near;
     InteractHold _hold;
 
-    public MineralsClient(ClientContext ctx) { _ctx = ctx; }
+    internal MineralsClient(ClientContext ctx, InteractTargets targets)
+    {
+        _ctx = ctx; _targets = targets;
+        targets.MineralHasKey = () => _near != null || _hold.Sent; // sent: the key stays the mineral's until released, or the same hold would take a corpse's weapon
+    }
 
     /// <summary>How full the hold ring is for a node (0 when not holding on one).</summary>
     public float HoldFraction => _hold.Held > 0 && _near != null ? (float)Math.Min(1.0, _hold.Held / MineralRules.HoldSeconds) : 0f;
@@ -138,7 +144,7 @@ public sealed class MineralsClient
     /// <summary>The prompt for the node in reach while the key is not held (the ring carries the hold); null otherwise.</summary>
     public string? Prompt()
     {
-        if (_near is not { } id || _hold.Held > 0 || !_nodes.TryGetValue(id, out var v)) return null;
+        if (_near is not { } id || _targets.Owner != InteractOwner.Mineral || _hold.Held > 0 || !_nodes.TryGetValue(id, out var v)) return null;
         return Strings.F("hud.mineral.hold", InputBindings.Name("interact"), Minerals.Find(v.Node.MineralId)?.Name ?? v.Node.MineralId);
     }
 
@@ -148,7 +154,7 @@ public sealed class MineralsClient
     public void Tick(double dt)
     {
         var use = Input.MouseMode == Input.MouseModeEnum.Captured && Input.IsActionPressed(InteractAction);
-        if (_hold.Tick(use, _near != null, dt, MineralRules.HoldSeconds) && _near is { } id)
+        if (_hold.Tick(use, _near != null && _targets.Owner == InteractOwner.Mineral, dt, MineralRules.HoldSeconds) && _near is { } id)
             _ctx.Send(EventKind.MineralPick, MineralRules.EncodePick(id));
     }
 }

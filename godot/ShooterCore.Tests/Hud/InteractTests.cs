@@ -38,6 +38,18 @@ public class InteractTests
     }
 
     [Fact]
+    public void A_mineral_has_the_key_before_a_corpse_and_a_ground_item_but_not_before_a_crate()
+    {
+        // regression: Nazium and Bloodstone lie at a corpse, and holding the key for one took the corpse's weapon on the way
+        for (var i = 0; i < 64; i++)
+        {
+            bool crate = (i & 1) != 0, ground = (i & 2) != 0, nearest = (i & 4) != 0, corpse = (i & 8) != 0, chooser = (i & 16) != 0, plantation = (i & 32) != 0;
+            Assert.Equal(crate ? InteractOwner.Crate : InteractOwner.Mineral, InteractArbiter.Owner(crate, ground, nearest, corpse, chooser, plantation, mineralHasKey: true));
+            Assert.False(InteractArbiter.CorpseShowsPrompt(crate, ground, nearest, corpse, chooser, mineralHasKey: true));
+        }
+    }
+
+    [Fact]
     public void Interact_key_edges_equal_use_and_not_was()
     {
         var rng = new Random(5);
