@@ -199,7 +199,7 @@ public sealed partial class MapLoader
                 if (nodes[i].Mesh < 0 || state.GetSceneNode(i) is not MeshInstance3D mi || !MergeCandidate(mi.Name.ToString())) continue;
                 var mesh = meshes[nodes[i].Mesh].Mesh;
                 if (mesh.GetSurfaceCount() != 1 || mesh.GetSurfacePrimitiveType(0) != Mesh.PrimitiveType.Triangles) continue;
-                mergeArrays[mi] = mesh.GetSurfaceArrays(0);
+                SplitPropsTrees(mi, mesh.GetSurfaceArrays(0), mergeArrays); // MapLoader.Merge.cs: the baked trees apart from the fences
             }
         }
         LoadTimers.Lap("worker.chunk_scene", t);

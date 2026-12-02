@@ -219,6 +219,7 @@ public sealed partial class MapLoader
         _packCutR = 0; _packUnderCutR = 0; _packUnderFarCutR = 0; _packCardCutR = -1f;
         _packLastFocus = null; _packVelocity = default;
         TreeCutShaders.Disable();
+        SetBakedTreesShadowOnly(false); // no cut: every baked tree is drawn
     }
 
     /// <summary>
@@ -644,6 +645,34 @@ public sealed partial class MapLoader
     /// <summary>The material of a props mesh that holds baked trees when pack trees are on: the flat one plus the cut (shared, see <see cref="FlatMaterial"/>).</summary>
     static ShaderMaterial PropsCutMaterial() => _propsCutMaterial ??= new ShaderMaterial { Shader = TreeCutShaders.Load("props_tree_cut.gdshader") };
 
+    // The props meshes that hold baked trees and nothing else (split from their fences at load, MapLoader.Merge.cs): the cut shader already collapses every one of
+    // their trees where a pack tree or a card stands, so once the cards stand over the whole map they are drawn in the shadow pass only (0.6-1.2 M triangles a view
+    // less in the depth and colour passes). Their shadow is the pack trees' and cards' (which cast none) and stays.
+    readonly List<MeshInstance3D> _bakedTreeVisuals = new();
+    bool _bakedTreesShadowOnly;
+
+    /// <summary>Notes the trees-only props meshes of an added chunk (after its merge); a chunk added while the cards stand over the map is shadow-only at once.</summary>
+    void RegisterBakedTreeVisuals(Node3D chunk)
+    {
+        if (_propsCutMaterial == null) return;
+        foreach (var mi in Descendants(chunk).OfType<MeshInstance3D>())
+        {
+            if (mi.MaterialOverride != _propsCutMaterial || !mi.HasMeta(TreesOnlyMeta)) continue;
+            _bakedTreeVisuals.Add(mi);
+            if (_bakedTreesShadowOnly) mi.CastShadow = GeometryInstance3D.ShadowCastingSetting.ShadowsOnly;
+        }
+    }
+
+    /// <summary>Draws the trees-only props meshes in the shadow pass only (true) or in every pass (false); does nothing when already so.</summary>
+    void SetBakedTreesShadowOnly(bool on)
+    {
+        if (on == _bakedTreesShadowOnly) return;
+        _bakedTreesShadowOnly = on;
+        _bakedTreeVisuals.RemoveAll(mi => !GodotObject.IsInstanceValid(mi));
+        foreach (var mi in _bakedTreeVisuals)
+            mi.CastShadow = on ? GeometryInstance3D.ShadowCastingSetting.ShadowsOnly : GeometryInstance3D.ShadowCastingSetting.On;
+    }
+
     /// <summary>Whether a node gets <see cref="PropsCutMaterial"/>: pack trees are on for the map and it is a props mesh (a chunk's or a parcel's, not a textured fence) that carries the tree bases in UV2.</summary>
     bool TreeCutProps(string baseName, Mesh? mesh)
     {
@@ -805,6 +834,8 @@ public sealed partial class MapLoader
         _packUnderFarCutR = underFarOn ? PackTreeMath.CutRadius(u.FarM, _packUnderFarUnbuilt) : -1f;
         _packCardCutR = cardsOn ? PackTreeMath.CutRadius(MathF.Min(cardFar, CardWholeMapM), _packCardUnbuilt) : -1f;
         TreeCutShaders.Set(focus, _packCutR, c.FadeM, _packUnderCutR, u.FadeM, _packCardCutR, c.FadeM, _packUnderFarCutR, u.FarFadeM);
+        // every card built over the whole map: no baked tree is left for the camera (the shader collapses all of them), only for the sun's shadow
+        SetBakedTreesShadowOnly(cardsOn && _packCardCutR >= CardWholeMapM);
     }
 
     /// <summary>The cards' radius when they cover the whole map: beyond any map, small enough that the shader's float keeps the metres.</summary>

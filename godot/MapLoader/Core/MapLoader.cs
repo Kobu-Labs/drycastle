@@ -474,7 +474,11 @@ public sealed partial class MapLoader
             ApplyMaterial(mi, name);
             RegisterVisual(mi, name);
         }
-        if (p.MergeArrays != null) MergeChunkVisuals(chunk, p.MergeArrays); // MapLoader.Merge.cs (#441)
+        if (p.MergeArrays != null)
+        {
+            MergeChunkVisuals(chunk, p.MergeArrays); // MapLoader.Merge.cs (#441)
+            RegisterBakedTreeVisuals(chunk); // MapLoader.PackTrees.cs
+        }
     }
 
     /// <summary>The visual triangles of a manifest chunk entry (its `triangles` without the collision meshes); 0 when the entry has none.</summary>

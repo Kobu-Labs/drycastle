@@ -30,6 +30,82 @@ public sealed partial class MapLoader
 
     readonly record struct MergeKey(ulong Material, int Format, GeometryInstance3D.ShadowCastingSetting Shadow, int Cx, int Cz);
 
+    /// <summary>Meta of a props node (or a merged mesh of them) that holds baked trees and nothing else: drawn in the shadow pass only once the cards stand for them (MapLoader.PackTrees.cs).</summary>
+    const string TreesOnlyMeta = "trees_only";
+
+    /// <summary>
+    /// Worker (<see cref="PrepareChunk"/>): a props node (a chunk's or a parcel's, not textured) whose UV2 carries the tree bases is split into its baked trees and
+    /// the rest (fences and walls: UV2.x = <see cref="global::Drycastle.MapLoader.Trees.PackTreeMath.NoBase"/>), the rest a sibling "&lt;name&gt;_fences" that wears the flat material and stays
+    /// drawn. The trees-only node gets <see cref="TreesOnlyMeta"/>. Both go into <paramref name="mergeArrays"/>; a node it cannot split goes in as it is.
+    /// </summary>
+    static void SplitPropsTrees(MeshInstance3D mi, Godot.Collections.Array a, Dictionary<MeshInstance3D, Godot.Collections.Array> mergeArrays)
+    {
+        mergeArrays[mi] = a;
+        var (baseName, texture) = SplitTexNode(mi.Name.ToString());
+        if (texture != null || (baseName != "props" && PropsParcelId(baseName) == null)) return;
+        for (var t = 0; t < (int)Mesh.ArrayType.Max; t++) // only the arrays a merged mesh carries (no bones, no custom data)
+            if ((MergeArrays & (1 << t)) == 0 && a[t].VariantType != Variant.Type.Nil) return;
+        if (a[(int)Mesh.ArrayType.TexUV2].VariantType == Variant.Type.Nil || a[(int)Mesh.ArrayType.Index].VariantType == Variant.Type.Nil) return;
+        var uv2 = a[(int)Mesh.ArrayType.TexUV2].AsVector2Array();
+        var idx = a[(int)Mesh.ArrayType.Index].AsInt32Array();
+        if (idx.Length < 3 || uv2.Length == 0) return;
+        var trees = new List<int>(idx.Length / 3);
+        var rest = new List<int>();
+        for (var t = 0; t + 2 < idx.Length; t += 3) (uv2[idx[t]].X >= global::Drycastle.MapLoader.Trees.PackTreeMath.NoBase * 0.5f ? rest : trees).Add(t);
+        if (trees.Count == 0) return; // fences only
+        mi.SetMeta(TreesOnlyMeta, true);
+        if (rest.Count == 0) return;
+        var treeArrays = SubsetArrays(a, idx, trees);
+        var restArrays = SubsetArrays(a, idx, rest);
+        mi.Mesh = MeshOf(treeArrays);
+        mergeArrays[mi] = treeArrays;
+        var fences = new MeshInstance3D { Name = mi.Name + "_fences", Mesh = MeshOf(restArrays), Transform = mi.Transform };
+        mi.GetParent().AddChild(fences);
+        mergeArrays[fences] = restArrays;
+        a.Dispose();
+    }
+
+    /// <summary>The triangles of <paramref name="a"/> that start at the index offsets <paramref name="tris"/>, with only the vertices they use.</summary>
+    static Godot.Collections.Array SubsetArrays(Godot.Collections.Array a, int[] idx, List<int> tris)
+    {
+        var vertices = a[(int)Mesh.ArrayType.Vertex].AsVector3Array();
+        var remap = new int[vertices.Length];
+        Array.Fill(remap, -1);
+        var used = new List<int>();
+        var outIdx = new int[tris.Count * 3];
+        var o = 0;
+        foreach (var t in tris)
+            for (var k = 0; k < 3; k++)
+            {
+                var v = idx[t + k];
+                if (remap[v] < 0) { remap[v] = used.Count; used.Add(v); }
+                outIdx[o++] = remap[v];
+            }
+        T[] Pick<T>(T[] src, int stride)
+        {
+            var dst = new T[used.Count * stride];
+            for (var i = 0; i < used.Count; i++) Array.Copy(src, used[i] * stride, dst, i * stride, stride);
+            return dst;
+        }
+        var r = new Godot.Collections.Array();
+        r.Resize((int)Mesh.ArrayType.Max);
+        r[(int)Mesh.ArrayType.Vertex] = Pick(vertices, 1);
+        if (a[(int)Mesh.ArrayType.Normal].VariantType != Variant.Type.Nil) r[(int)Mesh.ArrayType.Normal] = Pick(a[(int)Mesh.ArrayType.Normal].AsVector3Array(), 1);
+        if (a[(int)Mesh.ArrayType.Tangent].VariantType != Variant.Type.Nil) r[(int)Mesh.ArrayType.Tangent] = Pick(a[(int)Mesh.ArrayType.Tangent].AsFloat32Array(), 4);
+        if (a[(int)Mesh.ArrayType.Color].VariantType != Variant.Type.Nil) r[(int)Mesh.ArrayType.Color] = Pick(a[(int)Mesh.ArrayType.Color].AsColorArray(), 1);
+        if (a[(int)Mesh.ArrayType.TexUV].VariantType != Variant.Type.Nil) r[(int)Mesh.ArrayType.TexUV] = Pick(a[(int)Mesh.ArrayType.TexUV].AsVector2Array(), 1);
+        r[(int)Mesh.ArrayType.TexUV2] = Pick(a[(int)Mesh.ArrayType.TexUV2].AsVector2Array(), 1);
+        r[(int)Mesh.ArrayType.Index] = outIdx;
+        return r;
+    }
+
+    static ArrayMesh MeshOf(Godot.Collections.Array arrays)
+    {
+        var mesh = new ArrayMesh();
+        mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
+        return mesh;
+    }
+
     /// <summary>Whether a chunk node of this name may be folded into a merged mesh (by name only; safe on a worker thread).</summary>
     static bool MergeCandidate(string name)
     {
@@ -166,12 +242,14 @@ public sealed partial class MapLoader
         var mesh = new ArrayMesh();
         mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, merged);
         var first = list[0].Node;
-        return new MeshInstance3D
+        var node = new MeshInstance3D
         {
             Name = $"merged_{key.Cx}_{key.Cz}",
             Mesh = mesh,
             MaterialOverride = first.MaterialOverride,
             CastShadow = first.CastShadow,
         };
+        if (list.All(s => s.Node.HasMeta(TreesOnlyMeta))) node.SetMeta(TreesOnlyMeta, true);
+        return node;
     }
 }
