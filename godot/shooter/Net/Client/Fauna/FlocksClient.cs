@@ -137,9 +137,9 @@ internal sealed class FlocksClient
         foreach (var id in _aircraft.Ids)
             if (_ctx.WorldEntities.Entities.TryGetValue(id, out var e) && e.Buf.At(rt) is { } s) Add(id, new Godot.Vector3(s.Pos.X, s.Pos.Y, s.Pos.Z), AircraftAvoidRadiusM);
         if (_ctx.Vehicles != null)
-            foreach (var (id, v) in _ctx.Cars.ById)
+            foreach (var v in _ctx.Cars.All) // not ById: foreach over IReadOnlyDictionary boxes its enumerator
                 if (!v.Destroyed && v.Kind < _ctx.Vehicles.Vehicles.Count && _ctx.Vehicles.Vehicles[v.Kind] is { Medium: VehicleMedium.Air } def && GodotObject.IsInstanceValid(v.Node))
-                    Add(ObstacleVehicleKey + id, v.Node.GlobalPosition, def.HalfLength + VehicleRotorReachM);
+                    Add(ObstacleVehicleKey + v.Id, v.Node.GlobalPosition, def.HalfLength + VehicleRotorReachM);
         if (_obstacleLast.Count > _flockObstacles.Count + 8) _obstacleLast.Clear(); // an aircraft that is gone leaves its last place behind; start over rather than grow
     }
 

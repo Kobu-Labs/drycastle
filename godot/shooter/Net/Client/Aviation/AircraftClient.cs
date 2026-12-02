@@ -57,9 +57,9 @@ internal sealed class AircraftClient
     public Vector3? PositionOf(ushort id) => _aircraft.TryGetValue(id, out var view) ? view.Model.GlobalPosition : null;
 
     /// <summary>The ids of the aircraft in the world.</summary>
-    public IEnumerable<ushort> Ids => _aircraft.Keys;
+    public Dictionary<ushort, AircraftView>.KeyCollection Ids => _aircraft.Keys; // not IEnumerable: the flocks walk it every frame, and the interface boxes the enumerator
 
-    sealed class AircraftView
+    internal sealed class AircraftView
     {
         public AircraftModel Model = null!;
         public RotorSound? Sound;
