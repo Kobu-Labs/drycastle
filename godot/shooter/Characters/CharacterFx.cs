@@ -66,7 +66,7 @@ public sealed partial class CharacterView : Node3D
     /// The camera does not draw this figure, it only casts its shadow (the local player's own body, on foot or in the cockpit view). Kept for whatever is put on it
     /// later (another body, worn Items, the camouflage's tufts, the weapon in the hand). One way: a figure that is to be seen again is made anew.
     /// </summary>
-    public bool ShadowOnly { get => _shadowOnly; set { _shadowOnly = value; KeepShadowOnly(this); } }
+    public bool ShadowOnly { get => _shadowOnly; set { _shadowOnly = value; if (value && _eyes != null && GodotObject.IsInstanceValid(_eyes)) _eyes.Visible = false; KeepShadowOnly(this); } }
 
     /// <summary>Under <see cref="ShadowOnly"/>, every mesh under <paramref name="n"/> that casts a shadow keeps only that.</summary>
     void KeepShadowOnly(Node? n)

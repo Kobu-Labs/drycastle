@@ -403,6 +403,7 @@ public sealed partial class CharacterView
                 var at = new Vector3(plate.GetCenter().X + side * plate.Size.X * 0.2f, plate.GetCenter().Y + plate.Size.Y * 0.08f, plate.End.Z + 0.005f);
                 carrier.AddChild(new MeshInstance3D { Mesh = eye, MaterialOverride = dark, Transform = toHead * new Transform3D(Basis.Identity, at), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off }); // a 2 cm box on the face casts no shadow worth a shadow pass draw
             }
+        carrier.Visible = !_shadowOnly; // the eyes cast no shadow, so KeepShadowOnly leaves them drawn: the own figure's stood in front of the camera
         sk.AddChild(carrier);
         _eyes = carrier;
     }
