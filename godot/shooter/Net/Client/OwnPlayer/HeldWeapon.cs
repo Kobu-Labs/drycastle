@@ -47,6 +47,8 @@ internal sealed class HeldWeapon
 
     /// <summary>This player's perk values, mirroring the server's copy for prediction. Neutral until the loadout ticket sets them.</summary>
 
+    static readonly StringName ZoomAction = "zoom"; // StringName once: read every frame, a string would be converted each call
+
     /// <summary>Holding zoom with a scoped weapon (sniper) narrows the camera; never while dead or with the mouse released.</summary>
     public void ApplyScope()
     {
@@ -62,12 +64,12 @@ internal sealed class HeldWeapon
         if (_binoculars.Tick()) return; // raised binoculars are the zoom: no scope, no iron sights
         var slot = _ctx.Ammo?.Slot ?? _ctx.Hotbar.Want;
         var zoom = _ctx.Weapons != null && slot >= 1 && slot <= _ctx.Weapons.Weapons.Count ? _ctx.Weapons.Weapons[slot - 1].ZoomFov : 0f;
-        var on = zoom > 0 && !_ctx.Dead && !_pounce.Pinned && Input.MouseMode == Input.MouseModeEnum.Captured && Input.IsActionPressed("zoom");
+        var on = zoom > 0 && !_ctx.Dead && !_pounce.Pinned && Input.MouseMode == Input.MouseModeEnum.Captured && Input.IsActionPressed(ZoomAction);
         _ctx.Me.ZoomFov = on ? zoom : 0f;
         // iron sights: any non-scoped, non-melee weapon while zoom is held
         var kind = _ctx.Weapons != null && slot >= 1 && slot <= _ctx.Weapons.Weapons.Count ? _ctx.Weapons.Weapons[slot - 1].Kind : WeaponKind.Melee;
         _ctx.Viewmodel.Aiming = zoom <= 0 && kind != WeaponKind.Melee && !_ctx.Dead && (!_ctx.Driving && _ctx.View.MyState != EntityState.InVehicle || _ctx.View.InArmedSeat)
-                && Input.MouseMode == Input.MouseModeEnum.Captured && Input.IsActionPressed("zoom");
+                && Input.MouseMode == Input.MouseModeEnum.Captured && Input.IsActionPressed(ZoomAction);
         _ctx.Me.IronSightZoom = _ctx.Viewmodel.Aiming;
     }
 

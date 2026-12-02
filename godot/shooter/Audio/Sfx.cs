@@ -67,6 +67,12 @@ public partial class Sfx : Node
     ulong[] _s2 = Array.Empty<ulong>(), _s3 = Array.Empty<ulong>(), _sUi = Array.Empty<ulong>();
     ulong _i2, _i3, _iUi;
     readonly Dictionary<string, double> _lastPlay = new();
+    readonly Dictionary<string, StringName> _buses = new(); // the bus names as StringName, made once: Bus is a StringName, a string is converted (a new object) at every play
+    StringName BusOf(SoundDef d)
+    {
+        if (!_buses.TryGetValue(d.Bus, out var b)) _buses[d.Bus] = b = d.Bus;
+        return b;
+    }
     int[] _pr2 = Array.Empty<int>(), _pr3 = Array.Empty<int>();
     ulong _uiFrame; int _uiFrameSlot = -1;
     AudioStreamPlayer? _music;
@@ -224,7 +230,7 @@ public partial class Sfx : Node
         if (i < 0 || Pick(d) is not { } st) return;
         _pr2[i] = d.Priority;
         var p = _p2[i];
-        p.Stream = st; p.Bus = d.Bus; p.VolumeDb = d.VolumeDb + dbOffset;
+        p.Stream = st; p.Bus = BusOf(d); p.VolumeDb = d.VolumeDb + dbOffset;
         p.PitchScale = SoundRules.PitchFor(d, _rng.Randf());
         _end2[i] = EndOf(st, d, now, p.PitchScale);
         p.Play();
@@ -234,7 +240,7 @@ public partial class Sfx : Node
     AudioStreamPlayer? MakeOwn(string id)
     {
         if (!Enabled || Def(id) is not { } d || Pick(d) is not { } st) return null;
-        var p = new AudioStreamPlayer { Stream = st, Bus = d.Bus, VolumeDb = -80f };
+        var p = new AudioStreamPlayer { Stream = st, Bus = BusOf(d), VolumeDb = -80f };
         AddChild(p);
         return p;
     }
@@ -255,7 +261,7 @@ public partial class Sfx : Node
         var stolen = Notes && _end3[i] > now;
         _pr3[i] = d.Priority;
         var p = _p3[i];
-        p.Stream = st; p.Bus = d.Bus; p.VolumeDb = d.VolumeDb + dbOffset;
+        p.Stream = st; p.Bus = BusOf(d); p.VolumeDb = d.VolumeDb + dbOffset;
         p.PitchScale = SoundRules.PitchFor(d, _rng.Randf());
         p.MaxDistance = d.MaxDistance; p.UnitSize = SoundRules.UnitSize(d.MaxDistance);
         p.GlobalPosition = at;
@@ -283,7 +289,7 @@ public partial class Sfx : Node
         if (frame == _uiFrame && _uiFrameSlot >= 0) _pUi[_uiFrameSlot].Stop();
         var i = Oldest(_sUi, _pUi);
         var p = _pUi[i];
-        p.Stream = st; p.Bus = d.Bus; p.VolumeDb = d.VolumeDb; p.PitchScale = d.Pitch;
+        p.Stream = st; p.Bus = BusOf(d); p.VolumeDb = d.VolumeDb; p.PitchScale = d.Pitch;
         p.Play();
         _sUi[i] = ++_iUi; _uiFrame = frame; _uiFrameSlot = i;
     }
@@ -296,7 +302,7 @@ public partial class Sfx : Node
             if (_loopTaken[i]) continue;
             _loopTaken[i] = true;
             var p = _pLoop[i];
-            p.Stream = st; p.Bus = d.Bus; p.VolumeDb = d.VolumeDb; p.PitchScale = d.Pitch;
+            p.Stream = st; p.Bus = BusOf(d); p.VolumeDb = d.VolumeDb; p.PitchScale = d.Pitch;
             p.MaxDistance = d.MaxDistance; p.UnitSize = SoundRules.UnitSize(d.MaxDistance);
             p.GlobalPosition = at;
             SetExactLevel(p, false); // the loop's own Update says it again each frame

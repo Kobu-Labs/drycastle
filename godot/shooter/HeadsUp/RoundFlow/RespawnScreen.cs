@@ -112,13 +112,16 @@ internal sealed class RespawnScreen
         HudUi.Set(_in, Strings.F("hud.respawn.in", s));
     }
 
+    // the slot actions as StringName, made once: polled every frame while dead, an interpolated string and its StringName per key otherwise
+    static readonly StringName[] SlotActions = Enumerable.Range(1, Loadout.SlotCount).Select(k => new StringName($"slot_{k}")).ToArray();
+
     /// <summary>Number keys pick a slot while dead (the match's weapon keys are off then).</summary>
     void PollKeys()
     {
         if (_keysFree() == false) return;
         for (var k = 0; k < Loadout.SlotCount; k++)
         {
-            if (!Input.IsActionJustPressed($"slot_{k + 1}")) continue;
+            if (!Input.IsActionJustPressed(SlotActions[k])) continue;
             _pickSlot(k);
             return;
         }
