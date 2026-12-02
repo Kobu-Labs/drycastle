@@ -23,6 +23,8 @@ public sealed class RemotePlayers : IEnumerable<KeyValuePair<ushort, RemotePlaye
 
     /// <summary>A new figure is made for the player: its look and what it wears are put on (the look may arrive before the first snapshot, #140, #266).</summary>
     public event Action<CharacterView, ushort>? Dressing;
+    /// <summary>The body model of a player's look (<see cref="CharacterView.ModelFor"/>): a new figure is built on it at once, so dressing it builds no second body. Null: the default body.</summary>
+    public Func<ushort, string>? BodyModel;
     /// <summary>A figure was added to the registry, before its first state is taken.</summary>
     public event Action<ushort, RemotePlayer>? Appeared;
 
@@ -74,7 +76,7 @@ public sealed class RemotePlayers : IEnumerable<KeyValuePair<ushort, RemotePlaye
     RemotePlayer Make(ushort id, bool target)
     {
         var node = new Node3D { Name = $"Remote{id}" };
-        var view = CharacterView.Make();
+        var view = BodyModel is { } body ? CharacterView.Make(body(id)) : CharacterView.Make();
         view.ThrottleFar = true; // far and off-screen players animate at a lower rate (#449)
         Dressing?.Invoke(view, id);
         node.AddChild(view);
