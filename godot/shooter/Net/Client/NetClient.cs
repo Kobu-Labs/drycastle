@@ -505,8 +505,8 @@ public partial class NetClient : Node
         var tp = System.Diagnostics.Stopwatch.GetTimestamp(); // LoadFrameProbe: the parts of the first frames in the match
         _sliceEnd = tp + CatchUpSliceMs * System.Diagnostics.Stopwatch.Frequency / 1000;
         DrainInbox(all: false);
-        _server.Poll(() => new HelloMsg(Wire.ProtocolVersion, PlayerName, Token, Sandbox.Requested ? HelloFlags.Sandbox : (byte)0, Map?.BuildHash ?? 0),
-            () => { DrainInbox(all: true); OnServerGone(); }, Receive); // a refusal's reason is in the inbox before the disconnect
+        _server.Poll(_pollHello ??= () => new HelloMsg(Wire.ProtocolVersion, PlayerName, Token, Sandbox.Requested ? HelloFlags.Sandbox : (byte)0, Map?.BuildHash ?? 0),
+            _pollGone ??= () => { DrainInbox(all: true); OnServerGone(); }, _pollReceive ??= Receive); // a refusal's reason is in the inbox before the disconnect
         tp = Dev.LoadFrameProbe.Part("client: packets", tp);
         t = ClientProf.Lap(ClientProf.S.Net, t);
         if (_link.Is(LinkPhase.Connecting))
@@ -624,6 +624,11 @@ public partial class NetClient : Node
     {
         if (!LinkEnded) Fail(_rejectReason ?? "server disconnected");
     }
+
+    // the Poll callbacks, made once: a lambda over this and a method group are a new delegate at every call (three a frame)
+    Func<HelloMsg>? _pollHello;
+    Action? _pollGone;
+    Action<byte[]>? _pollReceive;
 
     bool OverSlice => _catchingUp && System.Diagnostics.Stopwatch.GetTimestamp() > _sliceEnd;
 
