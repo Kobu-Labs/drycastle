@@ -183,6 +183,12 @@ public sealed class Water
     }
 
     /// <summary>
+    /// Surface height of the open water over (x, z), or negative infinity: none, or the body's ice is intact there (ground, <see cref="OpenBodyAt"/>). What the flight and drive
+    /// models take as water to float, ditch or land on, the same answer on the server and in the pilot's prediction.
+    /// </summary>
+    public float OpenSurfaceY(float x, float z) => OpenBodyAt(x, z)?.SurfaceY ?? float.NegativeInfinity;
+
+    /// <summary>
     /// Whether the point (Godot axes, y up) is under the ice of the body that contains it: below its surface, with an intact ice cell within <paramref name="radius"/> (m, flat). False with no
     /// sheet, over dry ground or above the surface. A node on a bed needs a hole as wide as the circle to be reached.
     /// </summary>

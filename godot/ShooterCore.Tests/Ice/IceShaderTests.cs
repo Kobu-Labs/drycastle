@@ -29,12 +29,42 @@ public class IceShaderTests
     }
 
     [Fact]
-    public void A_fade_below_1_discards_by_dither_and_the_snow_cover_is_the_global_of_514()
+    public void A_fade_below_1_discards_by_dither()
     {
         var s = Shader();
         Assert.Contains("uniform float fade", s);
         Assert.Contains("discard;", s);
-        Assert.Contains("global uniform float snow_cover;", s);   // #514's SnowCover declares it; IceRender.LoadShader makes sure first
-        Assert.DoesNotContain("TODO(#514)", s);
+    }
+
+    [Fact]
+    public void The_ice_is_never_covered_with_snow_it_reads_no_snow_cover()
+    {
+        var s = Shader();
+        Assert.DoesNotContain("snow_cover", s);
+        Assert.DoesNotContain("snow_mix", s);
+        Assert.DoesNotContain("snow_glaze", s);
+        Assert.DoesNotContain("frost", s);   // no white grain on the top either
+    }
+
+    [Fact]
+    public void The_tone_follows_the_depth_the_mesher_puts_in_the_vertex_colour_and_the_top_is_glossy()
+    {
+        var s = Shader();
+        Assert.Contains("COLOR.r", s);                                   // IceMeshData.Beds
+        Assert.Contains("uniform vec4 shallow_colour", s);
+        Assert.Contains("uniform vec4 deep_colour", s);
+        Assert.Contains("uniform vec4 edge_colour", s);                  // the cut sides are lighter, cyan
+        Assert.Contains("mix(shallow_colour.rgb, deep_colour.rgb,", s);
+        Assert.Matches(new Regex(@"0\.05\b"), s);                         // top roughness: low
+        Assert.Contains("INV_VIEW_MATRIX", s);                           // the inner layer shifts with the view
+        Assert.Contains("detail_range", s);                              // bubbles and cracks fade with distance
+    }
+
+    [Fact]
+    public void The_shader_reads_the_vertex_colour_as_the_mesh_data_writes_it()
+    {
+        // the red channel is 1 - depth / DepthScaleM; the ice shader's tone curve is made for a scale of 3 m (0.04..0.5 of it: 0.12 m to 1.5 m)
+        Assert.Equal(3f, Drycastle.ShooterCore.Ice.IceConsts.DepthScaleM);
+        Assert.Contains("smoothstep(0.04, 0.5, 1.0 - shallow", Shader());
     }
 }

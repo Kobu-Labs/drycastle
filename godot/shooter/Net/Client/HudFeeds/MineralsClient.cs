@@ -73,6 +73,8 @@ public sealed class MineralsClient
                 v.Visual.Name = $"MineralNode{node.Id}";
                 v.Visual.Position = new Vector3(node.Position.X, node.Position.Y, node.Position.Z);
                 _ctx.Owned.AddChild(v.Visual);
+                // a node on the bed of a pond or lake is drawn under its water, and its effects stop at the surface (CrystalFx.SetWater)
+                if (v.Visual is CrystalFx crystal && _ctx.Water.BodyAt(node.Position.X, node.Position.Z) is { } body && body.SurfaceY > node.Position.Y + 0.02f) crystal.SetWater(body.SurfaceY);
                 _nodes[node.Id] = v;
             }
             v.Active = active;

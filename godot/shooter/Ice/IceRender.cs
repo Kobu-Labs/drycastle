@@ -13,7 +13,7 @@ namespace Drycastle.Shooter.Ice;
 /// main thread. A changed tile (<see cref="Mark"/>) is meshed on a worker at most once every <see cref="RebuildEveryS"/> seconds, nearest the camera first, a chunk whose faces
 /// did not change is not uploaded again, and finished chunks are uploaded within <see cref="ApplyBudgetMs"/> a frame, the old mesh standing until the new one replaces it in the
 /// same call (no frame without ice). A tile a carve touched (<see cref="Urgent"/>) is rebuilt after <see cref="UrgentEveryS"/>, so the shards and the hole agree.
-/// Cells grow and melt as cells appearing and disappearing (solid at once, ADR 0048); there is no fade on the slab and never any blending.
+/// Cells grow and melt as cells appearing and disappearing (solid at once, ADR 0048); no ice chunk is drawn beyond <see cref="IceConsts.DrawDistanceM"/> (visibility range, dithered over <see cref="IceConsts.DrawFadeM"/>), and never any blending.
 /// </summary>
 public sealed class IceRender : IDisposable
 {
@@ -30,7 +30,7 @@ public sealed class IceRender : IDisposable
     const int ChunkCells = IceConsts.TileCells / Side;
     const string ShaderPath = "res://shaders/ice.gdshader";
 
-    sealed record Built(int Chunk, uint Hash, Vector3[] Vertices, Vector3[] Normals, int[] Indices);
+    sealed record Built(int Chunk, uint Hash, Vector3[] Vertices, Vector3[] Normals, Color[] Colors, int[] Indices);
 
     readonly IceSheet _sheet;
     readonly Node3D _root;
@@ -45,13 +45,8 @@ public sealed class IceRender : IDisposable
     readonly ConcurrentQueue<(int Tile, Built[] Chunks)> _done = new();
     readonly Queue<(int Tile, Built Chunk)> _ready = new();
 
-    /// <summary>The slab's material: the shard pool shares its shader.</summary>
-    /// <summary>The ice shader, after the global <c>snow_cover</c> it reads is declared (#514).</summary>
-    public static Shader LoadShader()
-    {
-        Drycastle.MapLoader.Shaders.SnowCover.EnsureGlobal();
-        return GD.Load<Shader>(ShaderPath);
-    }
+    /// <summary>The ice shader (the slab's material; the shard pool shares it). It reads no global: the ice is not covered with snow.</summary>
+    public static Shader LoadShader() => GD.Load<Shader>(ShaderPath);
 
     public IceRender(IceSheet sheet, Node3D parent)
     {
@@ -152,6 +147,8 @@ public sealed class IceRender : IDisposable
             {
                 Name = $"ice{tile}_{b.Chunk}", Mesh = new ArrayMesh(), MaterialOverride = _material,
                 CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+                VisibilityRangeEnd = IceConsts.DrawDistanceM, VisibilityRangeEndMargin = IceConsts.DrawFadeM,
+                VisibilityRangeFadeMode = GeometryInstance3D.VisibilityRangeFadeModeEnum.Self,   // dither on the opaque ice, no blending (docs/ice.md)
             };
             _root.AddChild(node);
         }
@@ -159,6 +156,7 @@ public sealed class IceRender : IDisposable
         arrays.Resize((int)Mesh.ArrayType.Max);
         arrays[(int)Mesh.ArrayType.Vertex] = b.Vertices;
         arrays[(int)Mesh.ArrayType.Normal] = b.Normals;
+        arrays[(int)Mesh.ArrayType.Color] = b.Colors;   // red: how near the bed is (the depth under the ice), the shader's tone
         arrays[(int)Mesh.ArrayType.Index] = b.Indices;
         var mesh = (ArrayMesh)node.Mesh;
         mesh.ClearSurfaces();       // the old surface goes and the new one comes in this one call: the renderer never sees the chunk empty
@@ -181,13 +179,13 @@ public sealed class IceRender : IDisposable
                     int cx = c % Side * ChunkCells, cy = c / Side * ChunkCells;
                     quads.Clear(); data.Clear();
                     IceMesher.Surface(_sheet, tile, new CellBox(cx, cy, 0, cx + ChunkCells, cy + ChunkCells, 1), quads);
-                    data.Add(tile.Grid, quads);
-                    built[c] = new Built(c, data.Hash(), V(data.Positions), V(data.Normals), data.Indices.ToArray());
+                    data.Add(tile.Grid, quads, tile.Body);
+                    built[c] = new Built(c, data.Hash(), V(data.Positions), V(data.Normals), C(data.Beds), data.Indices.ToArray());
                 }
                 catch (Exception e)
                 {
                     GD.PrintErr($"ice: mesh of tile {t} chunk {c}: {e.Message}");
-                    built[c] = new Built(c, 0, [], [], []);
+                    built[c] = new Built(c, 0, [], [], [], []);
                 }
             }
             _done.Enqueue((t, built));
@@ -198,6 +196,13 @@ public sealed class IceRender : IDisposable
     {
         var a = new Vector3[l.Count];
         for (var i = 0; i < a.Length; i++) a[i] = new Vector3(l[i].X, l[i].Y, l[i].Z);
+        return a;
+    }
+
+    static Color[] C(List<float> beds)
+    {
+        var a = new Color[beds.Count];
+        for (var i = 0; i < a.Length; i++) a[i] = new Color(beds[i], 0f, 0f, 1f);
         return a;
     }
 

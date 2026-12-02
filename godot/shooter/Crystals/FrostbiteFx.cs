@@ -179,9 +179,9 @@ public sealed partial class FrostbiteFx : CrystalFx
             var x = (Time + H(j * 7.9) * 50.0) / period;
             var round = Math.Floor(x);
             var t = (float)((x - round) * period);
-            _glints[j].Visible = t < flash;
-            if (t >= flash) continue;
             var (p, n, _) = Info.Facets[(int)(H(j * 13.1 + round * 5.7) * Info.Facets.Count) % Info.Facets.Count];
+            _glints[j].Visible = t < flash && !AboveWater(p + Lift); // a facet that sticks out of the water it lies under does not glint
+            if (!_glints[j].Visible) continue;
             var s = Mathf.Sin(Mathf.Pi * t / flash);
             _glints[j].Transform = new Transform3D(Basis.FromScale(Vector3.One * size * s * s * (0.6f + 0.8f * H(j + round))), p + Lift + n * 0.006f);
         }
