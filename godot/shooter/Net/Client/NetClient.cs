@@ -313,7 +313,7 @@ public partial class NetClient : Node
         Squads = new SquadsClient(Ctx);
         Chat = new ChatClient(Ctx, ItemData, CompanionData, Squads);
         TeamAdmin = new TeamsClient(Ctx, Chat);
-        _minerals = new MineralsClient(Ctx);
+        _minerals = new MineralsClient(Ctx, _interact);
         _weather = new WeatherClient(Ctx, WeatherData);
         Loadouts = new LoadoutClient(Ctx, PerkData, Chat);
         _streaks = new KillstreaksClient(Ctx, Loadouts);
