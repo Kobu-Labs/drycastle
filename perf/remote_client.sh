@@ -12,8 +12,8 @@
 # A pushed build takes its map, assets and private pack from the launcher's install on that machine (~/.local/share/Drycastle/game), so the
 # install there must be the map build the test needs. Asset files this checkout has and the install lacks (or has in another size) are copied
 # into the build's own assets folder (ASSETS, default assets/ here); the install is never changed.
-# A run starts cool: it waits (COOL_WAIT, default 300 s) until the card is at most COOL_GPU_C (58) and the processor at most COOL_CPU_C (73),
-# the idle state of that machine, and refuses on battery. The last line of the log has the start temperatures; "# cpu:" the processor's through the run. Logs: out/perf/client/<UTC stamp>-<label>.log.full and .gpu, beside this checkout.
+# A run starts cool: it waits (COOL_WAIT, default 300 s) until the card is at most COOL_GPU_C (62) and the processor at most COOL_CPU_C (78),
+# a few degrees above the idle state of that machine (55 / 70), and refuses on battery. The last line of the log has the start temperatures; "# cpu:" the processor's through the run. Logs: out/perf/client/<UTC stamp>-<label>.log.full and .gpu, beside this checkout.
 # The game is killed 90 s after <seconds>: a client that hangs on quit (issue 508) does not hold the run.
 # The window opens with WORKSPACE (default 6). Needs there: Xorg running, prime-run, tar, zstd, base64, nvidia-smi. Nothing is installed by this script.
 #
@@ -86,7 +86,7 @@ run)
     t0=\$(date +%s)
     while :; do
       g=\$(nvidia-smi --query-gpu=temperature.gpu --format=csv,noheader,nounits | cut -d. -f1); p=\$(cpu_c); waited=\$((\$(date +%s) - t0))
-      { [ \$g -le ${COOL_GPU_C:-58} ] && [ \${p:-0} -le ${COOL_CPU_C:-73} ]; } || [ \$waited -ge ${COOL_WAIT:-300} ] && break
+      { [ \$g -le ${COOL_GPU_C:-62} ] && [ \${p:-0} -le ${COOL_CPU_C:-78} ]; } || [ \$waited -ge ${COOL_WAIT:-300} ] && break
       sleep 5
     done
     while sleep 1; do cpu_c; done > \$run/cpu 2> /dev/null & cpus=\$!
