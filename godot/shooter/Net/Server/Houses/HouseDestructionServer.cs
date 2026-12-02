@@ -57,6 +57,12 @@ internal sealed class HouseDestructionServer
     /// <summary>Whether any house can be carved on this map.</summary>
     public bool On => _houses.Length > 0;
 
+    /// <summary>The wire index the ice sheet's tiles start at: after the highest house grid index.</summary>
+    public int GridCount => _houses.Length == 0 ? 0 : _houses.Max(h => h.Grid.Index) + 1;
+
+    /// <summary>The ice's carve at a Godot world point, for <c>/carve</c> (it reaches the ice as it does the houses); returns the tiles it took cells from.</summary>
+    public Func<Vector3, float, int>? IceCarve { get; set; }
+
     bool RubbleStays => _rubbleStays ?? _cfg.Debris.Rubble == RubbleMode.Stay;
 
     /// <summary>The grids of the map's house_voxels.bin; none when the manifest lists no file or it is missing. A broken file is logged and counts as none.</summary>
@@ -260,15 +266,17 @@ internal sealed class HouseDestructionServer
     /// <summary>"/carve &lt;r&gt;": a carve of r metres where the admin's crosshair meets the world (no damage, no glass, no blast).</summary>
     public void ChatCarve(ServerClient c, IReadOnlyList<string> args)
     {
-        if (!On) { _ctx.ChatTo(c, ChatLineKind.Error, "House destruction is off: this map has no house_voxels.bin, or house_destruction.json turns it off."); return; }
         var r = int.Parse(args[0], System.Globalization.CultureInfo.InvariantCulture);
         var eye = c.Body.GlobalPosition + Vector3.Up * MovementStep.EyeHeight(c.Body.State.Stance);
         var f = HitMath.Forward(c.Body.Yaw, c.Body.Pitch);
         var dir = new Vector3(f.X, f.Y, f.Z);
         var stop = _query().Shot(eye, dir, CarveReachM);
         if (!stop.Hit) { _ctx.ChatTo(c, ChatLineKind.Error, $"Your crosshair meets nothing within {CarveReachM:0} m."); return; }
-        var n = Carve(ToMap(eye + dir * stop.Distance), r);
-        _ctx.ChatTo(c, n > 0 ? ChatLineKind.Info : ChatLineKind.Error, n > 0 ? $"Carved {r} m out of {n} house{(n == 1 ? "" : "s")}." : "No hollow house under your crosshair.");
+        var at = eye + dir * stop.Distance;
+        var n = On ? Carve(ToMap(at), r) : 0;
+        var ice = IceCarve?.Invoke(at, r) ?? 0;
+        if (n == 0 && ice == 0) { _ctx.ChatTo(c, ChatLineKind.Error, On ? "No hollow house or ice under your crosshair." : "No ice under your crosshair (this map has no destructible houses)."); return; }
+        _ctx.ChatTo(c, ChatLineKind.Info, $"Carved {r} m out of {n} house{(n == 1 ? "" : "s")}{(ice > 0 ? $" and {ice} ice tile{(ice == 1 ? "" : "s")}" : "")}.");
     }
 
     /// <summary>"/houses restore": every house whole now, for everyone.</summary>

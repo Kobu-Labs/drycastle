@@ -50,6 +50,43 @@ public static class SoccerPitchFile
         catch (DataFileException ex) { log?.Invoke(ex.Message); return Array.Empty<Pitch>(); }
     }
 
+    /// <summary>The sizes a pitch of the edits gets for one it leaves out (the same as EditSchema SOCCER_PITCH_DEFAULTS).</summary>
+    public const float DefaultLength = 60f, DefaultWidth = 36f, DefaultGoalWidth = 5f, DefaultGoalHeight = 2f;
+
+    /// <summary>
+    /// The pitches of the edits' <c>soccer_pitches</c> object (<c>{id: {position, yaw_deg?, length?, width?, goal_width?, goal_height?}}</c>, absolute EPSG:5514), in id order, as the
+    /// pipeline would export them: <paramref name="originX"/>/<paramref name="originY"/> is the map origin, <paramref name="groundAt"/> the ground height at a Godot (x, z). For the
+    /// viewer, which shows the edits without an export. A bad entry is reported to <paramref name="log"/> and skipped.
+    /// </summary>
+    public static IReadOnlyList<Pitch> FromEdits(JsonElement section, double originX, double originY, Func<float, float, float> groundAt, Action<string>? log)
+    {
+        var pitches = new List<Pitch>();
+        if (section.ValueKind != JsonValueKind.Object) return pitches;
+        foreach (var entry in section.EnumerateObject().OrderBy(p => p.Name, StringComparer.Ordinal))
+        {
+            var e = entry.Value;
+            if (e.ValueKind != JsonValueKind.Object || !e.TryGetProperty("position", out var pos) || pos.ValueKind != JsonValueKind.Array || pos.GetArrayLength() != 2
+                || pos[0].ValueKind != JsonValueKind.Number || pos[1].ValueKind != JsonValueKind.Number
+                || !Optional(e, "yaw_deg", 0, out var yaw) || !Optional(e, "length", DefaultLength, out var length) || !Optional(e, "width", DefaultWidth, out var width)
+                || !Optional(e, "goal_width", DefaultGoalWidth, out var goalWidth) || !Optional(e, "goal_height", DefaultGoalHeight, out var goalHeight))
+            {
+                log?.Invoke($"soccer_pitches: {entry.Name} needs a position [x, y] and numbers for its other fields, skipped");
+                continue;
+            }
+            var x = (float)(pos[0].GetDouble() - originX);
+            var y = (float)(pos[1].GetDouble() - originY);
+            try { pitches.Add(new Pitch(new Vector3(x, groundAt(x, -y), -y), yaw * MathF.PI / 180f, length, width, goalWidth, goalHeight)); }
+            catch (ArgumentException ex) { log?.Invoke($"soccer_pitches: {entry.Name} skipped: {ex.Message}"); }
+        }
+        return pitches;
+    }
+
+    static bool Optional(JsonElement e, string property, float fallback, out float f)
+    {
+        f = fallback;
+        return !e.TryGetProperty(property, out _) || Number(e, property, out f);
+    }
+
     static bool Number(JsonElement e, string property, out float f)
     {
         f = 0;

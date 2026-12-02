@@ -1193,22 +1193,23 @@ stateDiagram-v2
 
 ## Ice.Phase
 
-The ice of the water bodies over the year: none, fading in while it snows, whole, melting away when the snow stops.
+The ice of the water bodies over the year: none, growing cell by cell while it snows, whole, melting away when the snow stops.
 
 ```mermaid
 stateDiagram-v2
     [*] --> Open
     Open --> Freezing
     Freezing --> Frozen
+    Freezing --> Thawing
     Frozen --> Thawing
     Thawing --> Open
     Thawing --> Freezing
 ```
 
 - **Open**: No ice: every cell removed, the water reads as water. Snow starts the freeze.
-- **Freezing**: Every cell whole again at once (also after a thaw: full restore); the countdown is freeze_fade_s, the client's fade-in. Ends in Frozen even if the snow stops.
+- **Freezing**: Cells grow along the freeze plan (shore, seeds, standing ice); each is solid the moment it grows. Ends in Frozen when the last has; the snow stopping starts a thaw from the state it has.
 - **Frozen**: Whole (or as carved). Holes stay until it thaws. The snow stopping starts the thaw.
-- **Thawing**: Cells melt along the thaw plan; the countdown is its total time. Snow returning restores everything and goes to Freezing.
+- **Thawing**: Cells melt along the thaw plan (holes and seeds first); ends in Open when the last has. Snow returning starts a freeze from the state it has.
 
 ## Interact.Hold
 

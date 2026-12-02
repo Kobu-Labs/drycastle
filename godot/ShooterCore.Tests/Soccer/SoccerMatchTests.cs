@@ -170,6 +170,40 @@ public class SoccerMatchTests
         Assert.Equal(Vector2.Zero, m.Ball.Position);
     }
 
+    [Fact]
+    public void AShotAtThePostBouncesBackAndIsNoGoal()
+    {
+        var m = Make();
+        KillAll(m);
+        var goals = 0;
+        m.Goal += _ => goals++;
+        var post = new Vector2(m.Pitch.HalfLength, m.Pitch.GoalWidth / 2 + PitchMarkings.PostSize / 2);
+        m.Push(Vector2.Normalize(post) * 25, 0, 42);
+        var strikes = m.Ball.Strikes;
+        var furthest = 0f;
+        Run(m, 3, () => { furthest = MathF.Max(furthest, m.Ball.Position.X); return false; });
+        Assert.Equal(0, goals);
+        Assert.True(furthest < m.Pitch.HalfLength, $"the ball got to x {furthest}");
+        Assert.True(m.Ball.Velocity.X <= 0 || m.Ball.Velocity == Vector2.Zero);
+        Assert.True(m.Ball.Strikes > strikes); // the rebound is a strike of its own
+    }
+
+    [Fact]
+    public void TheCrossbarSendsAHighBallBackAndDown()
+    {
+        var p = MakePitch();
+        const float r = 0.11f;
+        var at = new Vector2(p.HalfLength - 0.12f, 0);
+        var v = new Vector2(20, 0);
+        var h = p.GoalHeight + PitchMarkings.PostSize / 2 - r + 0.05f; // its centre a little over the bar's
+        var vz = 0f;
+        Assert.True(p.BounceOffFrame(ref at, ref v, ref h, ref vz, r, 0.6f));
+        Assert.True(v.X < 0);
+        Assert.True(vz > 0);
+        var wide = new Vector2(p.HalfLength - 0.12f, p.GoalWidth); // nowhere near the frame
+        Assert.False(p.BounceOffFrame(ref wide, ref v, ref h, ref vz, r, 0.6f));
+    }
+
     [Theory]
     [InlineData(1f, true)]
     [InlineData(0f, false)]

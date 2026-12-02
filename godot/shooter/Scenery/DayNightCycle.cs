@@ -5,6 +5,7 @@ using Drycastle.Shooter.Menu;
 using Drycastle.Shooter.Vehicles;
 using Drycastle.ShooterCore.Net;
 using Drycastle.ShooterCore.Scenery;
+using SnowCoverT = Drycastle.MapLoader.Shaders.SnowCover;
 
 namespace Drycastle.Shooter.Scenery;
 
@@ -162,6 +163,7 @@ public partial class DayNightCycle : Node3D
     {
         Storm = Drycastle.ShooterCore.Fsm.Ramp.MoveToward(Storm, _stormOn ? 1f : 0f, (float)delta / Mathf.Max(StormFadeSeconds, 0.1f));
         Snow = Drycastle.ShooterCore.Fsm.Ramp.MoveToward(Snow, _snowOn ? 1f : 0f, (float)delta / Mathf.Max(SnowFadeSeconds, 0.1f));
+        SnowCoverT.Set(Snow); // the ground goes white with the sky, over the same fade (#514)
         if (_flashAge < StormSky.FlashSeconds) _flashAge += (float)delta;
         if (FreezeHour is { } frozen) { Apply(frozen); return; }
         if (_serverClock == null) _elapsed += delta;

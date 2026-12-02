@@ -115,7 +115,7 @@ public sealed class IceSheet
                 if (index > ushort.MaxValue) throw new InvalidOperationException("ice: more tiles than the carve wire's u16 grid ids");
                 var origin = new Vector3(tx * IceConsts.TileM, ty * IceConsts.TileM, b.SurfaceY - IceConsts.BelowM);
                 var grid = new HouseGrid((ushort)index, $"ice:{b.Id}:{tx}:{ty}", origin, 0f, IceConsts.CellM, IceConsts.TileCells, IceConsts.TileCells, 1, Palette, cells);
-                var tile = new IceTile(_tiles.Count, bi, b, tx, ty, grid);
+                var tile = new IceTile(_tiles.Count, bi, b, tx, ty, grid, count);
                 _tiles.Add(tile);
                 _byKey[(bi, tx, ty)] = tile;
                 _hasTiles[bi] = true;
@@ -155,6 +155,24 @@ public sealed class IceSheet
         return _byKey.TryGetValue((bi, gx >> 8, gy >> 8), out var t) && t.Cells.Solid((gx & 255) + IceConsts.TileCells * (gy & 255));
     }
 
+    /// <summary>
+    /// Whether any intact ice cell of <paramref name="body"/> has its centre within <paramref name="radius"/> (m, flat) of the Godot ground point (x, z): is there ice over a thing the size of
+    /// the circle (a hole must clear it all). Allocation-free; one lookup pair per cell of the circle's box.
+    /// </summary>
+    public bool AnyIntact(WaterBody body, float x, float z, float radius)
+    {
+        if (!float.IsFinite(x) || !float.IsFinite(z) || !(radius >= 0f)) return false;
+        int gx0 = (int)MathF.Floor((x - radius) / IceConsts.CellM), gx1 = (int)MathF.Floor((x + radius) / IceConsts.CellM);
+        int gy0 = (int)MathF.Floor((-z - radius) / IceConsts.CellM), gy1 = (int)MathF.Floor((-z + radius) / IceConsts.CellM);
+        for (var gy = gy0; gy <= gy1; gy++)
+            for (var gx = gx0; gx <= gx1; gx++)
+            {
+                var cx = Centre(gx); var cz = -Centre(gy);
+                if ((cx - x) * (cx - x) + (cz - z) * (cz - z) <= radius * radius && Intact(body, cx, cz)) return true;
+            }
+        return false;
+    }
+
     /// <summary>The top of <paramref name="body"/>'s ice (m): the dry ground an intact cell stands as.</summary>
     public static float TopY(WaterBody body) => body.SurfaceY + IceConsts.AboveM;
 
@@ -179,10 +197,34 @@ public sealed class IceSheet
     }
 
     /// <summary>Every cell removed (the sheet is Open: no ice).</summary>
-    public void Melt() { foreach (var t in _tiles) t.Cells.RemoveAll(); }
+    public void Melt() { foreach (var t in _tiles) t.Cells.RemoveAll(t.Originals, t.CellCount); }
 
-    /// <summary>Every cell whole again (the ice froze; also resets the op counters).</summary>
+    /// <summary>Every cell whole (also resets the op counters): the state of a sheet that is Frozen and unhurt.</summary>
     public void Restore() { foreach (var t in _tiles) t.Cells.Restore(); }
+
+    /// <summary>Every cell removed and the op counters at 0: the state of a sheet that is Open (round reset).</summary>
+    public void Reset() { foreach (var t in _tiles) { t.Cells.Restore(); t.Cells.RemoveAll(t.Originals, t.CellCount); } }
+
+    /// <summary>
+    /// A copy of the sheet's state: the same tiles and grids (shared, they never change), cells and op counters of its own. A worker plans from it while the sheet goes on
+    /// changing; its tile positions equal this sheet's, so a plan made on it applies here.
+    /// </summary>
+    public IceSheet Snapshot()
+    {
+        var s = new IceSheet(_bodies, FirstIndex) { CellCount = CellCount };
+        foreach (var t in _tiles)
+        {
+            var c = new IceTile(t.Position, t.BodyIndex, t.Body, t.Tx, t.Ty, t.Grid, t.CellCount, t.Originals);
+            c.Cells.CopyFrom(t.Cells);
+            s._tiles.Add(c);
+            s._byKey[(t.BodyIndex, t.Tx, t.Ty)] = c;
+            s._hasTiles[t.BodyIndex] = true;
+        }
+        return s;
+    }
+
+    /// <summary>The tile whose grid has wire index <paramref name="gridIndex"/>, or null (not an ice grid).</summary>
+    public IceTile? TileOfGrid(int gridIndex) => gridIndex >= FirstIndex && gridIndex - FirstIndex < _tiles.Count ? _tiles[gridIndex - FirstIndex] : null;
 
     /// <summary>FNV-1a 32 over the tiles' <see cref="HouseCells.Hash"/> in order: one number for the state of the whole sheet.</summary>
     public uint Hash()

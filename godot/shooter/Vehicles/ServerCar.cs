@@ -472,7 +472,7 @@ public partial class ServerCar : CharacterBody3D
 
     public void Step(VehicleDef def, float throttle, float steer, bool handbrake, float dt, Water water)
     {
-        var body = def.CanFloat ? water.BodyAt(GlobalPosition.X, GlobalPosition.Z) : null;
+        var body = def.CanFloat ? water.OpenBodyAt(GlobalPosition.X, GlobalPosition.Z) : null;   // intact ice is ground
         var wasAfloat = Afloat;
         Afloat = body != null;
         var placeBefore = GlobalPosition; var yawBefore = State.Yaw;

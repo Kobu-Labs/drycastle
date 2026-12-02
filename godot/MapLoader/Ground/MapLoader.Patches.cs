@@ -88,7 +88,7 @@ public sealed partial class MapLoader
                 mi.Owner = null;
                 container.AddChild(mi);
                 mi.Transform = Transform3D.Identity;
-                FixMaterials(mi);
+                mi.MaterialOverride = SnowFlatMaterial(); // regenerated ground, like the baked patch_ nodes (#514)
                 nodes++;
             }
             scene.Free();

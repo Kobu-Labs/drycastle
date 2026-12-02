@@ -159,6 +159,7 @@ public sealed partial class MapLoader
             && files.TryGetProperty("objects", out var objFile) && objFile.GetString() is { } of)
             foreach (var f in LoadObjectSteps(Path.Combine(mapDir, of))) yield return 0.92f + 0.05f * f;
         var tObjects = Time.GetTicksMsec();
+        SetSoccerPitches(Drycastle.ShooterCore.Soccer.SoccerPitchFile.FromJsonOrEmpty(SoccerPitchJson, m => GD.Print($"map: {m}"))); // after the terrain they stand on
         foreach (var f in BuildClutterSteps(mapDir, manifest.RootElement)) yield return 0.97f + 0.01f * f;
         foreach (var f in BuildCropSteps(mapDir, manifest.RootElement)) yield return 0.98f + 0.01f * f;
         foreach (var f in LoadPackModelSteps()) yield return 0.98f + 0.01f * f;
@@ -203,6 +204,7 @@ public sealed partial class MapLoader
         WindowsJson = File.Exists(windows) ? File.ReadAllText(windows) : ""; // only maps with hand-described building detail have it
         var bunkers = Path.Combine(mapDir, "bunkers.json");
         BunkersJson = File.Exists(bunkers) ? File.ReadAllText(bunkers) : ""; // only maps with an enterable bunker have it
+        ReadCeilings(mapDir); // the buildings with a room inside: only their roofs take snow (#514)
         ReadZonePoints(mapDir, manifest); // only maps with a zone that has usable ground have the file
         ReadMineralNodes(mapDir, manifest); // only maps with a static mineral node have the file
         ReadSoccerPitch(mapDir, manifest); // only maps with a soccer pitch have the file

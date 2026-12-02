@@ -68,6 +68,8 @@ public sealed class SoccerConfig
     public float BallRollDecel { get; set; } = 2.4f;
     public float BallAirDrag { get; set; } = 0.08f;
     public float BallBounce { get; set; } = 0.45f;
+    /// <summary>Restitution of the ball off a goal post or the crossbar.</summary>
+    public float FrameBounce { get; set; } = 0.6f;
     public float BallRadiusM { get; set; } = 0.11f;
     public float Gravity { get; set; } = 9.81f;
     /// <summary>Players' pushes (shots, pellets, blasts, vehicles) add up to this ball speed at most: a shotgun's pellets or a burst do not send it off the map.</summary>
@@ -140,7 +142,7 @@ public sealed class SoccerFile : IVersioned
             throw new DataFileException($"{F}: match: speed_jitter 0..1, skill_min..skill_max within 0..1");
         if (!(m.ReachM > 0) || !(m.KickSeconds > 0) || !(m.KickRecoverSeconds >= 0) || !(m.DecideMinSeconds > 0) || m.DecideMaxSeconds < m.DecideMinSeconds)
             throw new DataFileException($"{F}: match: reach_m and kick_seconds are positive, decide_min_seconds positive and not above decide_max_seconds");
-        foreach (var (name, v) in new[] { ("tackle_chance", m.TackleChance), ("keeper_save_chance", m.KeeperSaveChance), ("keeper_save_chance_footballer", m.KeeperSaveChanceFootballer), ("miskick_chance", m.MiskickChance), ("futbalitrine_chance", m.FutbalitrineChance), ("ball_bounce", m.BallBounce) })
+        foreach (var (name, v) in new[] { ("tackle_chance", m.TackleChance), ("keeper_save_chance", m.KeeperSaveChance), ("keeper_save_chance_footballer", m.KeeperSaveChanceFootballer), ("miskick_chance", m.MiskickChance), ("futbalitrine_chance", m.FutbalitrineChance), ("ball_bounce", m.BallBounce), ("frame_bounce", m.FrameBounce) })
             if (!(v is >= 0 and <= 1)) throw new DataFileException($"{F}: match.{name} is 0..1");
         if (!(m.ShootSpeed > 0) || !(m.PassSpeedMin > 0) || m.PassSpeedMax < m.PassSpeedMin || !(m.ClearSpeed > 0) || !(m.BallRollDecel > 0) || !(m.Gravity > 0) || !(m.BallMaxSpeed > 0))
             throw new DataFileException($"{F}: match: shoot, pass and clear speeds, ball_roll_decel, gravity and ball_max_speed are positive, pass_speed_min not above pass_speed_max");

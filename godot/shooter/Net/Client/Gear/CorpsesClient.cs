@@ -7,6 +7,7 @@ using Drycastle.ShooterCore.Camo;
 using Drycastle.ShooterCore.Colliders;
 using Drycastle.ShooterCore.Corpses;
 using Drycastle.ShooterCore.Events;
+using Drycastle.ShooterCore.Ice;
 using Drycastle.ShooterCore.Items;
 using Drycastle.ShooterCore.Match;
 using Drycastle.ShooterCore.Net;
@@ -256,6 +257,7 @@ internal sealed class CorpsesClient
     Vector3 FloatOffset(ushort id, Vector3 at, bool thrown)
     {
         if (thrown || _ctx.Water.BodyAt(at.X, at.Z) is not { } body || MathF.Abs(at.Y - body.SurfaceY) > 0.15f) return Vector3.Zero;
+        if (_ctx.Water.Ice.Sheet is { } ice && ice.Intact(body, at.X, at.Z)) return Vector3.Up * MathF.Max(0f, IceSheet.TopY(body) - at.Y); // on intact ice it lies on the slab: no waves, no drift (docs/ice.md)
         var t = (float)WaterSurfaces.WaveClock;
         var drift = new Vector3(MathF.Sin(t * 0.5f + id), 0, MathF.Cos(t * 0.4f + id * 1.7f)) * 0.3f;
         return drift + Vector3.Up * WaterPalettes.WaveOffset(body, at.X, at.Z);

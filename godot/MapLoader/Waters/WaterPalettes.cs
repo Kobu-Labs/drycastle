@@ -39,8 +39,21 @@ public static class WaterPalettes
     /// <summary>Depth (m) at which the waves reach their full height: they die out towards the bank, so the waterline stays put.</summary>
     public const float WaveFullDepth = 0.6f;
 
-    /// <summary>Wave amplitude (m) of a body in open water. The surface mesh and the boats' bob use the same one.</summary>
-    public static float WaveAmplitude(WaterBody body) => WaterWaves.Amplitude(Extent(body), For(body).WaveCap);
+    /// <summary>Per body: how calm its waves are, 1 open water, 0 flat (ice over it, docs/ice.md). Set from the main thread by the shooter's ice; the viewer leaves it at 1.</summary>
+    static readonly Dictionary<WaterBody, float> Calms = new();
+
+    /// <summary>The body's calm (1 when never set).</summary>
+    public static float Calm(WaterBody body) => Calms.TryGetValue(body, out var c) ? c : 1f;
+
+    /// <summary>Sets the body's calm, 0..1: its waves, the boats' bob and everything that rides them follow at once (<see cref="WaveAmplitude"/>).</summary>
+    public static void SetCalm(WaterBody body, float calm)
+    {
+        if (calm >= 1f) Calms.Remove(body);
+        else Calms[body] = Math.Max(calm, 0f);
+    }
+
+    /// <summary>Wave amplitude (m) of a body: its open-water amplitude times its <see cref="Calm"/> (a frozen body's is 0). The surface mesh and the boats' bob use the same one.</summary>
+    public static float WaveAmplitude(WaterBody body) => WaterWaves.Amplitude(Extent(body), For(body).WaveCap) * Calm(body);
 
     /// <summary>Share of the amplitude at (x, z): 0 at the bank, 1 from <see cref="WaveFullDepth"/> of water (the shader's smoothstep).</summary>
     public static float WaveDamp(WaterBody body, float x, float z)

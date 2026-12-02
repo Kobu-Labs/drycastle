@@ -121,6 +121,8 @@ public struct MoveState
     public float WaterSurfaceY;
     /// <summary>Distance (m) from the feet to the shoreline of the deep water under them; set by <see cref="Water.Sample"/> (float.MaxValue unless in deep water).</summary>
     public float ShoreDistance;
+    /// <summary>How far (m) the top of the ice is above the feet, when the feet are in a column of intact ice below the water's surface (a freeze has grown over them); else 0. Set by <see cref="Water.Sample(ref MoveState, Ice.IceSheet?)"/>; the caller sets the body on the ice.</summary>
+    public float IceLift;
     /// <summary>The Jump key was down last tick (edge detection for the hop out of the water).</summary>
     public bool JumpKeyDown;
     /// <summary>A hop out of the water is under way: the body is airborne and not floating until it starts to fall.</summary>
