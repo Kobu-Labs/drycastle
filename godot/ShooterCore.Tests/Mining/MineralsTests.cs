@@ -226,6 +226,23 @@ public class MineralDropTests
     }
 
     [Fact]
+    public void AKilledPlayerLeavesABloodstoneOneTimeInAHundredAndOnlyOnePlayerTakesIt()
+    {
+        var at = new System.Numerics.Vector3(3, 1, -4);
+        var rng = new Random(12345);
+        var drops = Enumerable.Range(0, 20000).Select(_ => MineralRules.RollBloodstone(rng, at)).Where(d => d != null).ToList();
+        Assert.InRange(drops.Count / 20000.0, 0.007, 0.013);
+        Assert.All(drops, d => Assert.Equal(new MineralDrop("bloodstone", at, 0), d));
+        Assert.True(MineralRules.TakenByOne("bloodstone"));
+        Assert.All(Minerals.All.Where(m => m.Id != "bloodstone"), m => Assert.False(MineralRules.TakenByOne(m.Id)));
+
+        var set = new MineralNodeSet();
+        var node = set.AddDrop(drops[0]!.Value)!;
+        Assert.True(set.Remove(node.Id)); // what the server does when the first player takes it
+        Assert.Equal(MineralPickResult.UnknownNode, new MineralBook().Check(2, set.Find(node.Id), true, at));
+    }
+
+    [Fact]
     public void ADynamicNodeRoundTripsInTheNodesPayload()
     {
         var set = new MineralNodeSet();

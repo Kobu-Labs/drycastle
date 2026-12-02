@@ -200,7 +200,7 @@ public partial class NetServer : Node
         _garage = new GarageServer(_ctx, Config.ArenaMode, Config.MapDir, _fleet.Cars, () => Config.Vehicles);
         _houses = new HouseDoorServer(_ctx, Config.ArenaMode, _fleet.Cars);
         _weather = new WeatherServer(_ctx, Config.WeatherData, _rng);
-        _minerals = new MineralsServer(_ctx, Config.Progression, () => _wildlife.Keeper.Drops, () => _areas.MineralNodes, () => _mass?.Event?.Peaceful == true, () => _weather.Storm, () => _weather.Snow, Config.Water, () => _areas.HouseSpots, _rng);
+        _minerals = new MineralsServer(_ctx, Config.Progression, () => _wildlife.Keeper.Drops, () => _areas.MineralNodes, () => _mass?.Event?.Peaceful == true, () => _weather.Storm, () => _weather.Snow, Config.Water, () => _areas.HouseSpots, _rng, () => _shot.Query);
         _hunts = new HuntLogServer(_ctx, Config.Progression, Config.AnimalData, Config.Weapons, Config.Items, Config.CompanionData, _progress.Scores, _progress.WeaponKey,
             c => { _profiles.Send(c); _companions.FromProfile(c); if (c.Joined) _companions.SendRoster(c); });
         _sentries = new SentryWorld(_ctx, _targets, _damage.Deal, () => _shot.Query);
@@ -310,7 +310,7 @@ public partial class NetServer : Node
             _ice.RoundStart, // the ice melted, back to the weather's
             _fences.RoundStart, // every thin fence whole again
             rounds.Started);
-        var life = new LifeEvents(_ctx, _smoke, _progress, _bots, Config.Items, _gear, _status, _rozhlas, _streaks, _deathPush, _remains, _seats, Config.WeaponsSmoke, Config.RpgSmoke, _harvester.OnKill, _diag.Loss.Kill, _diag.Loss.Death);
+        var life = new LifeEvents(_ctx, _smoke, _progress, _bots, Config.Items, _gear, _status, _rozhlas, _streaks, _deathPush, _remains, _seats, Config.WeaponsSmoke, Config.RpgSmoke, _harvester.OnKill, _diag.Loss.Kill, _diag.Loss.Death, _minerals.OnPlayerKill);
         _matchEvents = new MatchEventsServer(_ctx, _smoke, _scoreboard, roundReset, life, rounds.Ended, _diag.Loss.RoundStart, _dummies.OnKilled);
         BuildRoster();
         RegisterChatCommands(); // after the features it names exist

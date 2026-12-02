@@ -1,6 +1,7 @@
 using Godot;
 using Drycastle.Shooter.Vehicles;
 using Drycastle.ShooterCore.Citizens;
+using Drycastle.ShooterCore.Colliders;
 using Drycastle.ShooterCore.Mining;
 using Drycastle.ShooterCore.Net;
 using Drycastle.ShooterCore.Waters;
@@ -14,7 +15,7 @@ namespace Drycastle.Shooter.Net.Server.MineralLog;
 /// Finding minerals on the server (#401, GLOSSARY "Mineral node", "Find"). The world has mineral nodes (crystals); a player holds the interact key at one and the client sends
 /// <see cref="EventKind.MineralPick"/>. The server checks reach, that the mineral is active now (<see cref="MineralActivity"/>: each mineral has its own criteria) and that the player
 /// has not found it and that the node is not under ice (a node on the bed of a frozen water body needs a hole, `Water.UnderIce`), then records the find in the <see cref="MineralBook"/> (so the place among the finders needs no database) and queues it to the store. The book is replayed from the
-/// store at start; a pick before it is read is ignored. Only stored players find (like the Hunter's Log, guests and bots are not logged). Static nodes never go away; a dynamic one (a creature's drop, GLOSSARY "Mineral") lies for anybody until taken or the round ends. Nodes are the same for
+/// store at start; a pick before it is read is ignored. Only stored players find (like the Hunter's Log, guests and bots are not logged). Static nodes never go away; a dynamic one (a creature's drop, GLOSSARY "Mineral") lies for anybody until its minute is over or the round ends; a Bloodstone also goes with its first taker. Nodes are the same for
 /// everyone; the nodes and whether each is active go to everyone (changes only), the finds to their owner.
 /// </summary>
 internal sealed class MineralsServer
@@ -31,6 +32,7 @@ internal sealed class MineralsServer
     readonly Water? _water;
     readonly Func<IReadOnlyList<System.Numerics.Vector3>>? _opalSpots;
     readonly Random? _rng;
+    readonly Func<WorldQuery>? _query;
 
     MineralBook? _book;
     Task<IReadOnlyList<MineralFind>>? _load;
@@ -45,10 +47,11 @@ internal sealed class MineralsServer
     /// <param name="snow">It is snowing (<see cref="Drycastle.Shooter.Net.Server.Weather.WeatherServer.Snow"/>): Frostbite's rule.</param>
     /// <param name="water">The map's water, whose ice sheet says whether a node on a bed is under ice (a pick is refused then).</param>
     /// <param name="opalSpots">Where the opal can stand: a spot in each hollow house (<see cref="Drycastle.ShooterCore.Buildings.HouseRooms"/>); each round it is in one of them, at random.</param>
+    /// <param name="query">The world's rays: the ground a Bloodstone lies on.</param>
     /// <param name="holyMassPeaceful">A Holy Mass was completed with no pastor killed, within holystone_seconds (60 s), and this round has not ended nor a new Mass begun (Holystone's rule, <see cref="HolyMassEvent.Peaceful"/>).</param>
-    public MineralsServer(ServerContext ctx, IProgressionStore? store, Func<IReadOnlyList<MineralDrop>> drops, Func<IReadOnlyList<MineralNodeSpec>> statics, Func<bool> holyMassPeaceful, Func<bool> storm, Func<bool>? snow = null, Water? water = null, Func<IReadOnlyList<System.Numerics.Vector3>>? opalSpots = null, Random? rng = null)
+    public MineralsServer(ServerContext ctx, IProgressionStore? store, Func<IReadOnlyList<MineralDrop>> drops, Func<IReadOnlyList<MineralNodeSpec>> statics, Func<bool> holyMassPeaceful, Func<bool> storm, Func<bool>? snow = null, Water? water = null, Func<IReadOnlyList<System.Numerics.Vector3>>? opalSpots = null, Random? rng = null, Func<WorldQuery>? query = null)
     {
-        _opalSpots = opalSpots; _rng = rng;
+        _opalSpots = opalSpots; _rng = rng; _query = query;
         _ctx = ctx; _store = store; _drops = drops; _statics = statics; _holyMassPeaceful = holyMassPeaceful; _storm = storm; _snow = snow ?? (() => false); _water = water;
     }
 
@@ -106,6 +109,13 @@ internal sealed class MineralsServer
         if (_nodes == null) return;
         if (_nodes.AddDrop(drop, _ctx.Now) is { } node) { NodesChanged(); GD.Print($"server: {drop.MineralId} lies as mineral node {node.Id} at ({drop.At.X:F0}, {drop.At.Y:F0}, {drop.At.Z:F0})"); }
         else GD.PrintErr($"server: no free mineral node id for the dropped {drop.MineralId}");
+    }
+
+    /// <summary>An enemy player was killed at <paramref name="at"/>: by chance a Bloodstone lies on the ground under them (<see cref="MineralRules.RollBloodstone"/>). Over no ground: none.</summary>
+    public void OnPlayerKill(Vector3 at)
+    {
+        if (_nodes == null || _rng == null || MineralRules.RollBloodstone(_rng, at.ToNumerics()) is not { } drop) return;
+        if (_query?.Invoke().Ground(MoverKind.Player, at, 1f, 500f) is { } ground) OnDropped(drop with { At = ground.Position.ToNumerics() });
     }
 
     /// <summary>A round starts: the drops of the last one are gone and the opal moves to another house.</summary>
@@ -168,5 +178,6 @@ internal sealed class MineralsServer
         _ = _store!.Minerals.AppendAsync(new MineralFind(p.DbId, node.MineralId, DateTime.UtcNow));
         SendFinds(c, p.DbId, (byte)MineralRules.IndexOf(node.MineralId));
         GD.Print($"server: {c.Name} found {node.MineralId}, {MineralFormat.Ordinal(rank)} finder");
+        if (MineralRules.TakenByOne(node.MineralId) && _nodes.Remove(node.Id)) NodesChanged(); // one taker, then it is gone for everyone
     }
 }
