@@ -24,6 +24,14 @@ public sealed partial class MapLoader
     public int MergedSources { get; private set; }
     public int MergedMeshes { get; private set; }
 
+    /// <summary>
+    /// What the merge did with the chunk visual nodes over the last load (perf summary and the "map merge:" log line): "visual nodes", "candidates",
+    /// "folded", "made", and per reason "left: ..." the nodes it kept as they were. Empty without a merge.
+    /// </summary>
+    public IReadOnlyDictionary<string, int> MergeCounts => _mergeCounts;
+    readonly SortedDictionary<string, int> _mergeCounts = new();
+    void CountMerge(string what, int n = 1) => _mergeCounts[what] = _mergeCounts.GetValueOrDefault(what) + n;
+
     // the arrays a merged mesh carries; a surface with any other (bones, custom data) is not merged
     const int MergeArrays = (1 << (int)Mesh.ArrayType.Vertex) | (1 << (int)Mesh.ArrayType.Normal) | (1 << (int)Mesh.ArrayType.Tangent) | (1 << (int)Mesh.ArrayType.Color)
         | (1 << (int)Mesh.ArrayType.TexUV) | (1 << (int)Mesh.ArrayType.TexUV2) | (1 << (int)Mesh.ArrayType.Index);
@@ -31,26 +39,40 @@ public sealed partial class MapLoader
     readonly record struct MergeKey(ulong Material, int Format, GeometryInstance3D.ShadowCastingSetting Shadow, int Cx, int Cz);
 
     /// <summary>Whether a chunk node of this name may be folded into a merged mesh (by name only; safe on a worker thread).</summary>
-    static bool MergeCandidate(string name)
+    static bool MergeCandidate(string name) => MergeExcluded(name) == null;
+
+    /// <summary>Why a chunk node of this name is never merged (see the file comment), or null when it may be.</summary>
+    static string? MergeExcluded(string name)
     {
-        if (name == "terrain" || name.StartsWith("window_") || name.EndsWith("_collision")) return false;
+        if (name == "terrain") return "terrain";
+        if (name.StartsWith("window_")) return "window";
+        if (name.EndsWith("_collision")) return "collision";
         var (baseName, texture) = SplitTexNode(name);
-        if (HouseId(baseName, HouseVisual) != null) return false;
-        if (texture != null && (baseName == "props" || PropsParcelId(baseName) != null)) return false;
-        return true;
+        if (HouseId(baseName, HouseVisual) != null) return "house visual";
+        if (texture != null && (baseName == "props" || PropsParcelId(baseName) != null)) return "textured props";
+        return null;
     }
 
     /// <summary>Merges the mergeable visuals of one added chunk (the nodes of <paramref name="arrays"/>, with their parsed arrays); the merged nodes are children of the chunk.</summary>
     void MergeChunkVisuals(Node3D chunk, Dictionary<MeshInstance3D, Godot.Collections.Array> arrays)
     {
         var groups = new Dictionary<MergeKey, List<(MeshInstance3D Node, Transform3D Xf, Godot.Collections.Array Arrays)>>();
+        CountMerge("candidates", arrays.Count);
         foreach (var (mi, a) in arrays)
         {
-            if (!GodotObject.IsInstanceValid(mi) || mi.Mesh is not ArrayMesh mesh || mi.MaterialOverride is not { } mat || mi.GetChildCount() > 0 || !mi.Visible || mi.Skin != null) continue;
-            if (mesh.GetSurfaceCount() != 1 || mesh.SurfaceGetPrimitiveType(0) != Mesh.PrimitiveType.Triangles) continue;
+            var left = !GodotObject.IsInstanceValid(mi) || mi.Mesh is not ArrayMesh ? "left: freed or not an ArrayMesh"
+                : mi.MaterialOverride == null ? "left: no material"
+                : mi.GetChildCount() > 0 ? "left: has children"
+                : !mi.Visible ? "left: hidden"
+                : mi.Skin != null ? "left: skinned"
+                : mi.Mesh is ArrayMesh am && (am.GetSurfaceCount() != 1 || am.SurfaceGetPrimitiveType(0) != Mesh.PrimitiveType.Triangles) ? "left: not one triangle surface"
+                : null;
             // the format of the kept arrays, not of the drawn surface (the engine may add arrays the glTF has not, e.g. tangents): a merge reads these
-            var format = ArraysFormat(a);
-            if (format < 0) continue;
+            var format = left == null ? ArraysFormat(a) : -1;
+            if (left == null && format < 0) left = "left: arrays (bones, custom data, lengths or indices)";
+            if (left != null) { CountMerge(left); continue; }
+            var mesh = (ArrayMesh)mi.Mesh!;
+            var mat = mi.MaterialOverride!;
             var xf = mi.Transform;
             for (var p = mi.GetParent() as Node3D; p != null && p != chunk; p = p.GetParent() as Node3D) xf = p.Transform * xf;
             var centre = xf * mesh.GetAabb().GetCenter();
@@ -63,9 +85,9 @@ public sealed partial class MapLoader
         var merged = new HashSet<Node>();
         foreach (var (key, list) in groups)
         {
-            if (list.Count < 2) continue;
+            if (list.Count < 2) { CountMerge("left: alone in its material and cell"); continue; }
             var node = BuildMergedChunkMesh(list, key);
-            if (node == null) continue;
+            if (node == null) { CountMerge("left: empty group", list.Count); continue; }
             chunk.AddChild(node);
             foreach (var (src, _, _) in list) merged.Add(src);
             MergedMeshes++;
@@ -74,6 +96,8 @@ public sealed partial class MapLoader
         arrays.Clear();
         if (merged.Count == 0) return;
         MergedSources += merged.Count;
+        CountMerge("folded", merged.Count);
+        _mergeCounts["made"] = MergedMeshes;
         // the loader's lookups must not hold the folded nodes (the shooter never reads them; a later call is then a no-op, not a freed-node access)
         foreach (var k in _propsVisuals.Where(kv => merged.Contains(kv.Value)).Select(kv => kv.Key).ToList()) _propsVisuals.Remove(k);
         foreach (var l in _propsTexVisuals.Values) l.RemoveAll(merged.Contains);
