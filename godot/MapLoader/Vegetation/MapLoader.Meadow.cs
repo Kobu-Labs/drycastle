@@ -34,6 +34,7 @@ public sealed partial class MapLoader
     readonly Stack<MeshInstance3D> _meadowMergedPool = new();
     readonly Dictionary<string, KindArrays?> _kindArrays = new();
     int[] _meadowLive = Array.Empty<int>();
+    float[] _meadowRangeM = Array.Empty<float>(); // MeadowSettings.RangeOf of each layer at scale 1: it walks the layer's kinds with LINQ and a HashSet, and was called for every live tile at each rescan
     Dictionary<(int, int), List<(float X, float Y, float Scale)>>? _meadowTrees;
     Vector3? _meadowFocusSet;
     Vector3 _meadowScanned = new(float.NaN, 0, 0);
@@ -78,6 +79,7 @@ public sealed partial class MapLoader
         _kindArrays.Clear();
         _meadowTrees = null;
         _meadowLive = Array.Empty<int>();
+        _meadowRangeM = Array.Empty<float>();
         _meadowScanned = new Vector3(float.NaN, 0, 0);
         _meadowFocusSet = null;
     }
@@ -93,6 +95,7 @@ public sealed partial class MapLoader
         }
         _meadowMeshes = meshes;
         _meadowLive = new int[_meadow.Layers.Count];
+        _meadowRangeM = _meadow.Layers.Select(l => MeadowSettings.RangeOf(l, 1f)).ToArray();
         _meadowRoot = new Node3D { Name = "MeadowClutter" };
         Root.AddChild(_meadowRoot);
         EnsureStreamer();
@@ -148,7 +151,7 @@ public sealed partial class MapLoader
             for (var li = 0; li < m.Layers.Count; li++)
             {
                 // a tile shows from `reach` on; it is built BuildAheadM sooner
-                var reach = MeadowSettings.RangeOf(m.Layers[li], ClutterScale) + allowance;
+                var reach = MeadowRange(li) + allowance;
                 var span = (int)MathF.Ceiling((reach + MeadowSettings.BuildAheadM) / tileM) + 1;
                 int cx = (int)MathF.Floor(fx / tileM), cy = (int)MathF.Floor(fy / tileM);
                 for (var ty = cy - span; ty <= cy + span; ty++)
@@ -163,7 +166,7 @@ public sealed partial class MapLoader
             _meadowFree.Clear();
             foreach (var key in _meadowTiles.Keys)
             {
-                var reach = MeadowSettings.RangeOf(m.Layers[key.Layer], ClutterScale) + allowance;
+                var reach = MeadowRange(key.Layer) + allowance;
                 if (Dist(key.Tx, key.Ty) > reach + MeadowSettings.KeepBehindM) _meadowFree.Add(key);
             }
             foreach (var key in _meadowFree) FreeTile(key);
@@ -182,6 +185,9 @@ public sealed partial class MapLoader
             BuildMeadowTile(m, tx, ty, li, tileM);
         }
     }
+
+    /// <summary>The reach of a layer: <see cref="MeadowSettings.RangeOf"/> at the current clutter scale (the same product, from the cached range at scale 1).</summary>
+    float MeadowRange(int li) => _meadowRangeM[li] * ClutterScale;
 
     readonly List<(float D, int Tx, int Ty, int Layer)> _meadowWanted = new();
     readonly List<(int Tx, int Ty, int Layer)> _meadowFree = new();
@@ -220,7 +226,7 @@ public sealed partial class MapLoader
             tile.Instances++;
         }
         var centre = new Vector3((tx + 0.5f) * tileM, 0, -(ty + 0.5f) * tileM);
-        var range = MeadowSettings.RangeOf(layer, ClutterScale) + MeadowSettings.TileAllowanceM(m.CellM);
+        var range = MeadowRange(li) + MeadowSettings.TileAllowanceM(m.CellM);
         var small = _meadowSmall;
         small.Clear();
         foreach (var (kind, list) in byKind)
